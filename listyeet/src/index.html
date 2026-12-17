@@ -34,7 +34,7 @@
   .line { display: flex; align-items: center; gap: 4px; }
   .line input, select { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--bg); }
   .line > button:not(.icon) { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-  .sub span { flex: 1; padding-left: 16px; }
+  .sub span { flex: 1; padding-left: 56px; }
   .card select { width: 100%; margin-top: 4px; }
   .subcard { margin: 6px 0 6px 10px; padding-left: 8px; border-left: 3px solid var(--line); }
   textarea.json { display: block; width: 100%; min-height: 260px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.4 ui-monospace, Menlo, monospace; color: inherit; background: var(--bg); }
@@ -159,7 +159,7 @@ let busy = false;          // a request is in flight
 let draft = null;          // rules being edited; non-null = settings open
 let settingsTab = 'categories'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
-const openCategories = new Set(); // ids of expanded categories in the settings; others show only their name
+const expanded = new WeakSet(); // draft categories/subcategories shown expanded in the settings; others show only their name
 let settingsError = null;
 
 function detectLang() {
@@ -361,10 +361,24 @@ function renderSettings() {
   main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, json: jsonTab }[settingsTab]());
 }
 
+/// Chevron button expanding or collapsing a draft category or subcategory.
+function toggleButton(obj) {
+  const open = expanded.has(obj);
+  const key = open ? 'collapse' : 'expand';
+  const button = iconButton(key, t(key), () => {
+    if (open) expanded.delete(obj); else expanded.add(obj);
+    render();
+  });
+  button.ariaExpanded = String(open);
+  return button;
+}
+
 function categoriesTab() {
   const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
   // Picking an item that another subcategory of the same category holds moves it here.
   const subcategoryBlock = (c, s, j) => {
+    const nameLine = el('div', { className: 'line' }, toggleButton(s), textInput(s, 'name', t('name')), ...moveButtons(c.subcategories, j));
+    if (!expanded.has(s)) return el('div', { className: 'subcard' }, nameLine);
     const options = draft.items.filter(it => !s.items.includes(it.id)).map(it => {
       const owner = c.subcategories.find(o => o.items.includes(it.id));
       return el('option', { value: String(it.id), textContent: owner ? `${it.name} (${owner.name})` : it.name });
@@ -375,31 +389,26 @@ function categoriesTab() {
       s.items.push(id);
       render();
     } }, el('option', { value: '', textContent: t('add_item') }), ...options);
-    return el('div', { className: 'subcard' },
-      el('div', { className: 'line' }, textInput(s, 'name', t('name')), ...moveButtons(c.subcategories, j)),
+    return el('div', { className: 'subcard' }, nameLine,
       ...s.items.map((id, k) => el('div', { className: 'line sub' }, el('span', { textContent: itemName(id) }), ...moveButtons(s.items, k))),
       options.length ? select : null);
   };
-  const categoryCard = (c, i) => {
-    const open = openCategories.has(c.id);
-    const toggle = iconButton(open ? 'collapse' : 'expand', t(open ? 'collapse' : 'expand'), () => {
-      if (open) openCategories.delete(c.id); else openCategories.add(c.id);
-      render();
-    });
-    toggle.ariaExpanded = String(open);
-    return el('div', { className: 'card' },
-      el('div', { className: 'line' }, toggle, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
-      ...(open ? [
-        ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
-        adder(t('new_subcategory'), name => c.subcategories.push({ name, items: [] })),
-      ] : []));
-  };
+  const categoryCard = (c, i) => el('div', { className: 'card' },
+    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+    ...(expanded.has(c) ? [
+      ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
+      adder(t('new_subcategory'), name => {
+        const s = { name, items: [] };
+        c.subcategories.push(s);
+        expanded.add(s);
+      }),
+    ] : []));
   return [
     ...draft.categories.map(categoryCard),
     adder(t('new_category'), name => {
-      const id = nextId(draft.categories);
-      draft.categories.push({ id, name, subcategories: [] });
-      openCategories.add(id);
+      const c = { id: nextId(draft.categories), name, subcategories: [] };
+      draft.categories.push(c);
+      expanded.add(c);
     }),
   ];
 }
