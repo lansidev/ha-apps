@@ -11,11 +11,13 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
-  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); }
   header h1 { flex: 1; margin: 0 8px; font-size: 18px; }
   button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { opacity: .3; cursor: default; }
   .tabs { flex: 1; display: flex; overflow-x: auto; scrollbar-width: none; }
+  .tabs.wide { flex-basis: 100%; }
+  .tabs.wide .tab { flex: 1; padding: 0 8px; }
   .tab { min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; white-space: nowrap; }
   .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
   .icon { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: none; }
@@ -83,7 +85,7 @@ const T = {
     err_caldav_http: 'CalDAV server answered HTTP {status}',
     err_caldav_network: 'CalDAV server unreachable: {detail}',
     err_caldav_xml: 'Invalid CalDAV response: {detail}',
-    json: 'Import / export (JSON)',
+    json: 'Import / export',
     json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories and items and saves immediately.',
     import: 'Import',
   },
@@ -124,7 +126,7 @@ const T = {
     err_caldav_http: 'CalDAV-Server antwortete mit HTTP {status}',
     err_caldav_network: 'CalDAV-Server nicht erreichbar: {detail}',
     err_caldav_xml: 'Ungültige CalDAV-Antwort: {detail}',
-    json: 'Import / Export (JSON)',
+    json: 'Import / Export',
     json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien und Elemente und speichert sofort.',
     import: 'Importieren',
   },
@@ -149,6 +151,7 @@ let actionError = null;    // cleared on the next user action
 let loadError = null;      // cleared on the next successful load
 let busy = false;          // a request is in flight
 let draft = null;          // rules being edited; non-null = settings open
+let settingsTab = 'categories'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
 let settingsError = null;
 
@@ -339,11 +342,19 @@ function adder(placeholder, onName) {
 
 function renderSettings() {
   showBanner(settingsError);
+  const tabs = ['categories', 'items', 'json'].map(key => el('button', {
+    type: 'button', className: 'tab' + (key === settingsTab ? ' active' : ''), textContent: t(key),
+    onclick: () => { settingsTab = key; render(); },
+  }));
   head.replaceChildren(
     iconButton('back', t('back'), closeSettings),
     el('h1', { textContent: t('settings') }),
-    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: () => save(draft) }));
+    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: () => save(draft) }),
+    el('nav', { className: 'tabs wide' }, ...tabs));
+  main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, json: jsonTab }[settingsTab]());
+}
 
+function categoriesTab() {
   const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
   // Picking an item that another subcategory of the same category holds moves it here.
   const subcategoryBlock = (c, s, j) => {
@@ -362,11 +373,16 @@ function renderSettings() {
       ...s.items.map((id, k) => el('div', { className: 'line sub' }, el('span', { textContent: itemName(id) }), ...moveButtons(s.items, k))),
       options.length ? select : null);
   };
-  const categoryCards = draft.categories.map((c, i) => el('div', { className: 'card' },
-    el('div', { className: 'line' }, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
-    ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
-    adder(t('new_subcategory'), name => c.subcategories.push({ name, items: [] }))));
+  return [
+    ...draft.categories.map((c, i) => el('div', { className: 'card' },
+      el('div', { className: 'line' }, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+      ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
+      adder(t('new_subcategory'), name => c.subcategories.push({ name, items: [] })))),
+    adder(t('new_category'), name => draft.categories.push({ id: nextId(draft.categories), name, subcategories: [] })),
+  ];
+}
 
+function itemsTab() {
   const itemCards = draft.items.map((it, i) => el('div', { className: 'card line' },
     textInput(it, 'name', t('name')), textInput(it, 'regex', t('regex')),
     ...moveButtons(draft.items, i, removed => {
@@ -381,19 +397,19 @@ function renderSettings() {
     draft.items.push({ id: nextId(draft.items), name, regex });
     render();
   };
-
-  main.replaceChildren(
-    el('h2', { textContent: t('categories') }),
-    ...categoryCards,
-    adder(t('new_category'), name => draft.categories.push({ id: nextId(draft.categories), name, subcategories: [] })),
-    el('h2', { textContent: t('items') }),
+  return [
     el('p', { className: 'hint', textContent: t('priority_hint') }),
     ...itemCards,
     el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addItem })),
-    el('h2', { textContent: t('json') }),
+  ];
+}
+
+function jsonTab() {
+  return [
     el('p', { className: 'hint', textContent: t('json_hint') }),
     el('textarea', { className: 'json', value: jsonText, spellcheck: false, ariaLabel: t('json'), oninput: e => { jsonText = e.target.value; } }),
-    el('div', { className: 'line' }, el('button', { type: 'button', textContent: t('import'), onclick: () => save(jsonText) })));
+    el('div', { className: 'line' }, el('button', { type: 'button', textContent: t('import'), onclick: () => save(jsonText) })),
+  ];
 }
 
 setLang();

@@ -26,7 +26,7 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 ## Usage
 
-Open **listyeet** in the sidebar, then the gear icon (top right) to edit categories, their subcategories and the items. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
+Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
 
@@ -43,7 +43,7 @@ The list on the CalDAV server is ordered like listyeet (category, subcategory an
 
 ### Import / export
 
-At the bottom of the settings, the rules are shown as JSON (the content of `/data/listyeet.json`, items and categories with numeric IDs). Copy it, edit it in any editor and paste it back: **Import** validates it, replaces all categories, subcategories and items and saves immediately.
+The settings tab **Import / export** shows the rules as JSON (the content of `/data/listyeet.json`, items and categories with numeric IDs). Copy it, edit it in any editor and paste it back: **Import** validates it, replaces all categories, subcategories and items and saves immediately.
 
 ### Merging amounts
 
