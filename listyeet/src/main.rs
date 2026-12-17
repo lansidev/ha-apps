@@ -81,7 +81,7 @@ fn main() {
         Err(e) => die(format!("{OPTIONS_PATH}: {e}")),
     };
     let rules: Rules = match fs::read(RULES_PATH) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| die(format!("{RULES_PATH} is corrupt: {e}"))),
+        Ok(bytes) => rules::load(&bytes).unwrap_or_else(|e| die(format!("{RULES_PATH} is corrupt: {e}"))),
         Err(e) if e.kind() == ErrorKind::NotFound => Rules::default(),
         Err(e) => die(format!("{RULES_PATH}: {e}")),
     };
@@ -161,9 +161,12 @@ fn put_rules(app: &App, req: &mut Request) -> Result<Reply, Failure> {
     let mut rules: Rules = body(req)?;
     for c in &mut rules.categories {
         c.name = c.name.trim().to_string();
+        for s in &mut c.subcategories {
+            s.name = s.name.trim().to_string();
+        }
     }
-    for s in &mut rules.subcategories {
-        s.name = s.name.trim().to_string();
+    for item in &mut rules.items {
+        item.name = item.name.trim().to_string();
     }
     let matcher = rules::compile(&rules).map_err(|p| (400, p))?;
     save(&rules).map_err(|e| (500, Problem::new("save_failed", [("detail", e.to_string())])))?;
@@ -198,11 +201,11 @@ fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Fa
         let ics = match action {
             Action::Complete => ical::complete(&todo.ics, &stamp),
             Action::Move => {
-                let target = rules::target(&state.rules, &state.matcher, todo);
-                let Some((next, sub_name)) = target.and_then(|t| Some((t.next?, t.sub_name))) else {
+                let next = rules::target(&state.rules, &state.matcher, todo).and_then(|t| t.next);
+                let Some(next) = next else {
                     return Err((409, Problem::new("not_movable", [])));
                 };
-                let label = rules::label(&state.rules.categories[next], &sub_name);
+                let label = rules::label(&state.rules, next);
                 ical::update(&todo.ics, &rules::with_label(&todo.description, Some(&label)), None, &stamp)
             }
         };
@@ -252,7 +255,7 @@ fn fetch_and_fix(app: &App) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
     let stamp = now_stamp();
     let (mut wrote, mut problem) = (false, None);
     for todo in &items {
-        let label = rules::target(&rules, &matcher, todo).map(|t| rules::label(&rules.categories[t.category], &t.sub_name));
+        let label = rules::target(&rules, &matcher, todo).map(|t| rules::label(&rules, t.at));
         let want = rules::with_label(&todo.description, label.as_deref());
         let order = orders[&todo.uid];
         if want.trim_end() == todo.description.trim_end() && todo.sort_order == Some(order) {

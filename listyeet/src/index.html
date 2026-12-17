@@ -34,6 +34,7 @@
   .line > button:not(.icon) { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
   .sub span { flex: 1; padding-left: 16px; }
   .card select { width: 100%; margin-top: 4px; }
+  .subcard { margin: 6px 0 6px 10px; padding-left: 8px; border-left: 3px solid var(--line); }
 </style>
 </head>
 <body>
@@ -53,9 +54,11 @@ const T = {
     no_categories: 'No categories yet – add them via the gear icon',
     empty: 'Nothing on the list',
     categories: 'Categories',
-    subcategories: 'Subcategories',
+    items: 'Items',
     priority_hint: 'Order = priority: the first matching regex wins. Case-insensitive.',
-    add_subcategory: '+ Subcategory…',
+    add_item: '+ Item…',
+    new_category: 'New category',
+    new_subcategory: 'New subcategory',
     add: 'Add',
     name: 'Name',
     regex: 'Regex',
@@ -67,10 +70,10 @@ const T = {
     err_duplicate_id: 'Duplicate ID {id}',
     err_duplicate_category_name: 'Duplicate category name "{name}"',
     err_category_name_separator: 'Category "{name}": name must not contain " > "',
-    err_regex_empty: 'Subcategory "{name}": regex must not be empty',
-    err_regex_invalid: 'Subcategory "{name}": invalid regex: {detail}',
-    err_unknown_subcategory: 'Category "{name}" references unknown subcategory {id}',
-    err_duplicate_subcategory: 'Category "{name}" contains subcategory {id} twice',
+    err_regex_empty: 'Item "{name}": regex must not be empty',
+    err_regex_invalid: 'Item "{name}": invalid regex: {detail}',
+    err_unknown_item: 'Category "{name}" references unknown item {id}',
+    err_duplicate_item: 'Category "{name}" contains item {id} more than once',
     err_bad_request: 'Invalid request: {detail}',
     err_save_failed: 'Could not save rules: {detail}',
     err_not_found: 'Item not found',
@@ -89,9 +92,11 @@ const T = {
     no_categories: 'Noch keine Kategorien – über das Zahnrad anlegen',
     empty: 'Nichts auf der Liste',
     categories: 'Kategorien',
-    subcategories: 'Unterkategorien',
+    items: 'Elemente',
     priority_hint: 'Reihenfolge = Priorität: der erste passende Regex gewinnt. Groß-/Kleinschreibung egal.',
-    add_subcategory: '+ Unterkategorie…',
+    add_item: '+ Element…',
+    new_category: 'Neue Kategorie',
+    new_subcategory: 'Neue Unterkategorie',
     add: 'Hinzufügen',
     name: 'Name',
     regex: 'Regex',
@@ -103,10 +108,10 @@ const T = {
     err_duplicate_id: 'Doppelte ID {id}',
     err_duplicate_category_name: 'Kategoriename „{name}“ ist doppelt',
     err_category_name_separator: 'Kategorie „{name}“: Name darf „ > “ nicht enthalten',
-    err_regex_empty: 'Unterkategorie „{name}“: Regex darf nicht leer sein',
-    err_regex_invalid: 'Unterkategorie „{name}“: ungültiger Regex: {detail}',
-    err_unknown_subcategory: 'Kategorie „{name}“ verweist auf unbekannte Unterkategorie {id}',
-    err_duplicate_subcategory: 'Kategorie „{name}“ enthält Unterkategorie {id} doppelt',
+    err_regex_empty: 'Element „{name}“: Regex darf nicht leer sein',
+    err_regex_invalid: 'Element „{name}“: ungültiger Regex: {detail}',
+    err_unknown_item: 'Kategorie „{name}“ verweist auf unbekanntes Element {id}',
+    err_duplicate_item: 'Kategorie „{name}“ enthält Element {id} mehrfach',
     err_bad_request: 'Ungültige Anfrage: {detail}',
     err_save_failed: 'Regeln konnten nicht gespeichert werden: {detail}',
     err_not_found: 'Eintrag nicht gefunden',
@@ -254,18 +259,18 @@ function renderMain() {
   const content = [];
   const cat = cats.find(c => c.id === activeTab);
   if (!cat) content.push(el('p', { className: 'hint', textContent: t('no_categories') }));
-  for (const s of cat ? cat.sections : []) content.push(el('h2', { textContent: s.name }), ...s.items.map(itemRow));
-  if (view.unsorted.length) content.push(el('h2', { textContent: t('other') }), ...view.unsorted.map(itemRow));
+  for (const s of cat ? cat.sections : []) content.push(el('h2', { textContent: s.name }), ...s.todos.map(todoRow));
+  if (view.unsorted.length) content.push(el('h2', { textContent: t('other') }), ...view.unsorted.map(todoRow));
   if (!(cat && cat.sections.length) && !view.unsorted.length) content.push(el('p', { className: 'hint', textContent: t('empty') }));
   main.replaceChildren(...content);
 }
 
-function itemRow(item) {
-  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', item.uid); } });
-  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: item.summary })));
-  if (item.next_category != null) {
-    const next = view.categories.find(c => c.id === item.next_category);
-    row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', item.uid)));
+function todoRow(todo) {
+  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', todo.uid); } });
+  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: todo.summary })));
+  if (todo.next_category != null) {
+    const next = view.categories.find(c => c.id === todo.next_category);
+    row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', todo.uid)));
   }
   return row;
 }
@@ -316,6 +321,13 @@ function moveButtons(list, i, onRemove) {
   ];
 }
 
+/// Text input + Add button; passes the trimmed, non-empty name to onName, then re-renders.
+function adder(placeholder, onName) {
+  const input = el('input', { placeholder, ariaLabel: placeholder });
+  const add = () => { const name = input.value.trim(); if (name) { onName(name); render(); } };
+  return el('div', { className: 'line' }, input, el('button', { type: 'button', textContent: t('add'), onclick: add }));
+}
+
 function renderSettings() {
   showBanner(settingsError);
   head.replaceChildren(
@@ -323,48 +335,52 @@ function renderSettings() {
     el('h1', { textContent: t('settings') }),
     el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: save }));
 
-  const subName = id => (draft.subcategories.find(s => s.id === id) || { name: String(id) }).name;
-  const categoryCards = draft.categories.map((c, i) => {
-    const available = draft.subcategories.filter(s => !c.subcategories.includes(s.id));
-    const select = el('select', { ariaLabel: t('add_subcategory'), onchange: () => { c.subcategories.push(Number(select.value)); render(); } },
-      el('option', { value: '', textContent: t('add_subcategory') }),
-      ...available.map(s => el('option', { value: String(s.id), textContent: s.name })));
-    return el('div', { className: 'card' },
-      el('div', { className: 'line' }, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
-      ...c.subcategories.map((id, j) => el('div', { className: 'line sub' }, el('span', { textContent: subName(id) }), ...moveButtons(c.subcategories, j))),
-      available.length ? select : null);
-  });
-  const newCategory = el('input', { placeholder: t('name'), ariaLabel: t('name') });
-  const addCategory = () => {
-    const name = newCategory.value.trim();
-    if (!name) return;
-    draft.categories.push({ id: nextId(draft.categories), name, subcategories: [] });
-    render();
+  const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
+  // Picking an item that another subcategory of the same category holds moves it here.
+  const subcategoryBlock = (c, s, j) => {
+    const options = draft.items.filter(it => !s.items.includes(it.id)).map(it => {
+      const owner = c.subcategories.find(o => o.items.includes(it.id));
+      return el('option', { value: String(it.id), textContent: owner ? `${it.name} (${owner.name})` : it.name });
+    });
+    const select = el('select', { ariaLabel: t('add_item'), onchange: () => {
+      const id = Number(select.value);
+      for (const o of c.subcategories) o.items = o.items.filter(x => x !== id);
+      s.items.push(id);
+      render();
+    } }, el('option', { value: '', textContent: t('add_item') }), ...options);
+    return el('div', { className: 'subcard' },
+      el('div', { className: 'line' }, textInput(s, 'name', t('name')), ...moveButtons(c.subcategories, j)),
+      ...s.items.map((id, k) => el('div', { className: 'line sub' }, el('span', { textContent: itemName(id) }), ...moveButtons(s.items, k))),
+      options.length ? select : null);
   };
+  const categoryCards = draft.categories.map((c, i) => el('div', { className: 'card' },
+    el('div', { className: 'line' }, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+    ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
+    adder(t('new_subcategory'), name => c.subcategories.push({ name, items: [] }))));
 
-  const subcategoryCards = draft.subcategories.map((s, i) => el('div', { className: 'card line' },
-    textInput(s, 'name', t('name')), textInput(s, 'regex', t('regex')),
-    ...moveButtons(draft.subcategories, i, removed => {
-      for (const c of draft.categories) c.subcategories = c.subcategories.filter(id => id !== removed.id);
+  const itemCards = draft.items.map((it, i) => el('div', { className: 'card line' },
+    textInput(it, 'name', t('name')), textInput(it, 'regex', t('regex')),
+    ...moveButtons(draft.items, i, removed => {
+      for (const c of draft.categories) for (const s of c.subcategories) s.items = s.items.filter(id => id !== removed.id);
     })));
   const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
   const newRegex = el('input', { placeholder: t('regex'), ariaLabel: t('regex') });
-  const addSubcategory = () => {
+  const addItem = () => {
     const name = newName.value.trim();
     if (!name) return;
     const regex = newRegex.value || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    draft.subcategories.push({ id: nextId(draft.subcategories), name, regex });
+    draft.items.push({ id: nextId(draft.items), name, regex });
     render();
   };
 
   main.replaceChildren(
     el('h2', { textContent: t('categories') }),
     ...categoryCards,
-    el('div', { className: 'line' }, newCategory, el('button', { type: 'button', textContent: t('add'), onclick: addCategory })),
-    el('h2', { textContent: t('subcategories') }),
+    adder(t('new_category'), name => draft.categories.push({ id: nextId(draft.categories), name, subcategories: [] })),
+    el('h2', { textContent: t('items') }),
     el('p', { className: 'hint', textContent: t('priority_hint') }),
-    ...subcategoryCards,
-    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addSubcategory })));
+    ...itemCards,
+    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addItem })));
 }
 
 setLang();

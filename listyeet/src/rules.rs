@@ -1,4 +1,4 @@
-//! Rule set (categories + subcategories), item placement, notes labels and the view.
+//! Rule set (categories > subcategories > items), todo placement, notes labels and the view.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,40 +11,68 @@ use crate::caldav::Todo;
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Rules {
     pub categories: Vec<Category>,
-    pub subcategories: Vec<Subcategory>,
+    /// List order = match priority.
+    pub items: Vec<Item>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Category {
     pub id: u32,
     pub name: String,
-    /// Ordered = display order.
-    pub subcategories: Vec<u32>,
+    /// Display order.
+    pub subcategories: Vec<Subcategory>,
 }
 
-/// List order = match priority.
-#[derive(Serialize, Deserialize, Clone)]
+/// Owned by one category; `items` in display order.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Subcategory {
+    pub name: String,
+    pub items: Vec<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Item {
     pub id: u32,
     pub name: String,
     pub regex: String,
 }
 
+/// Rules saved by 0.1.0: categories referenced today's items (then called subcategories) directly.
+#[derive(Deserialize)]
+struct Legacy {
+    categories: Vec<LegacyCategory>,
+    subcategories: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+struct LegacyCategory {
+    id: u32,
+    name: String,
+    subcategories: Vec<u32>,
+}
+
 pub type Matcher = Vec<(u32, Regex)>;
 
-/// Where an item sits; indices into `Rules::categories`.
-pub struct Target {
+/// Indices into `Rules::categories` and that category's `subcategories`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
     pub category: usize,
-    pub next: Option<usize>,
-    pub sub: u32,
-    pub sub_name: String,
+    pub subcategory: usize,
+}
+
+pub struct Target {
+    pub at: Place,
+    /// Position of the matched item within its subcategory.
+    pub rank: usize,
+    /// Next category carrying the item, in rotation order.
+    pub next: Option<Place>,
 }
 
 #[derive(Serialize)]
 pub struct View {
     pub error: Option<Problem>,
     pub categories: Vec<CategoryView>,
-    pub unsorted: Vec<ItemView>,
+    pub unsorted: Vec<TodoView>,
 }
 
 #[derive(Serialize)]
@@ -57,35 +85,58 @@ pub struct CategoryView {
 #[derive(Serialize)]
 pub struct Section {
     pub name: String,
-    pub items: Vec<ItemView>,
+    pub todos: Vec<TodoView>,
 }
 
 #[derive(Serialize)]
-pub struct ItemView {
+pub struct TodoView {
     pub uid: String,
     pub summary: String,
     pub next_category: Option<u32>,
+    #[serde(skip)]
+    rank: usize,
+}
+
+/// Parses saved rules. A 0.1.0 file gets one subcategory per non-empty category, named like the category.
+pub fn load(bytes: &[u8]) -> serde_json::Result<Rules> {
+    serde_json::from_slice(bytes).or_else(|e| {
+        let legacy: Legacy = serde_json::from_slice(bytes).map_err(|_| e)?;
+        let categories = legacy
+            .categories
+            .into_iter()
+            .map(|c| Category {
+                subcategories: if c.subcategories.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Subcategory { name: c.name.clone(), items: c.subcategories }]
+                },
+                id: c.id,
+                name: c.name,
+            })
+            .collect();
+        Ok(Rules { categories, items: legacy.subcategories })
+    })
 }
 
 /// Validates the rules (names already trimmed) and compiles the regexes in priority order.
 pub fn compile(rules: &Rules) -> Result<Matcher, Problem> {
-    let mut sub_ids = HashSet::new();
-    let mut matcher = Vec::with_capacity(rules.subcategories.len());
-    for s in &rules.subcategories {
-        if s.name.is_empty() {
+    let mut item_ids = HashSet::new();
+    let mut matcher = Vec::with_capacity(rules.items.len());
+    for item in &rules.items {
+        if item.name.is_empty() {
             return Err(Problem::new("name_empty", []));
         }
-        if !sub_ids.insert(s.id) {
-            return Err(Problem::new("duplicate_id", [("id", s.id.to_string())]));
+        if !item_ids.insert(item.id) {
+            return Err(Problem::new("duplicate_id", [("id", item.id.to_string())]));
         }
-        if s.regex.is_empty() {
-            return Err(Problem::new("regex_empty", [("name", s.name.clone())]));
+        if item.regex.is_empty() {
+            return Err(Problem::new("regex_empty", [("name", item.name.clone())]));
         }
-        let re = RegexBuilder::new(&s.regex)
+        let re = RegexBuilder::new(&item.regex)
             .case_insensitive(true)
             .build()
-            .map_err(|e| Problem::new("regex_invalid", [("name", s.name.clone()), ("detail", e.to_string())]))?;
-        matcher.push((s.id, re));
+            .map_err(|e| Problem::new("regex_invalid", [("name", item.name.clone()), ("detail", e.to_string())]))?;
+        matcher.push((item.id, re));
     }
     let (mut ids, mut names) = (HashSet::new(), HashSet::new());
     for c in &rules.categories {
@@ -101,49 +152,58 @@ pub fn compile(rules: &Rules) -> Result<Matcher, Problem> {
         if c.name.contains(" > ") {
             return Err(Problem::new("category_name_separator", [("name", c.name.clone())]));
         }
+        // an item sits in at most one subcategory per category
         let mut seen = HashSet::new();
-        for &sub in &c.subcategories {
-            let problem = |code| Problem::new(code, [("name", c.name.clone()), ("id", sub.to_string())]);
-            if !sub_ids.contains(&sub) {
-                return Err(problem("unknown_subcategory"));
+        for s in &c.subcategories {
+            if s.name.is_empty() {
+                return Err(Problem::new("name_empty", []));
             }
-            if !seen.insert(sub) {
-                return Err(problem("duplicate_subcategory"));
+            for &item in &s.items {
+                let problem = |code| Problem::new(code, [("name", c.name.clone()), ("id", item.to_string())]);
+                if !item_ids.contains(&item) {
+                    return Err(problem("unknown_item"));
+                }
+                if !seen.insert(item) {
+                    return Err(problem("duplicate_item"));
+                }
             }
         }
     }
     Ok(matcher)
 }
 
-/// First matching subcategory in priority order.
-pub fn subcategory_of(m: &Matcher, summary: &str) -> Option<u32> {
+/// First matching item in priority order.
+pub fn item_of(m: &Matcher, summary: &str) -> Option<u32> {
     m.iter().find(|(_, re)| re.is_match(summary)).map(|(id, _)| *id)
 }
 
-/// Current category from the notes label (fallback: first category carrying the subcategory) and the next one in rotation.
+/// Current place from the notes label (fallback: first category carrying the item) and the next one in rotation.
 pub fn target(rules: &Rules, m: &Matcher, todo: &Todo) -> Option<Target> {
-    let sub = subcategory_of(m, &todo.summary)?;
-    let hosts: Vec<usize> = (0..rules.categories.len())
-        .filter(|&i| rules.categories[i].subcategories.contains(&sub))
+    let item = item_of(m, &todo.summary)?;
+    let hosts: Vec<(Place, usize)> = rules
+        .categories
+        .iter()
+        .enumerate()
+        .filter_map(|(category, c)| {
+            c.subcategories.iter().enumerate().find_map(|(subcategory, s)| {
+                let rank = s.items.iter().position(|&i| i == item)?;
+                Some((Place { category, subcategory }, rank))
+            })
+        })
         .collect();
-    if hosts.is_empty() {
-        return None;
-    }
     let current = label_category(&todo.description);
     let cur = hosts
         .iter()
-        .position(|&i| Some(rules.categories[i].name.as_str()) == current)
+        .position(|(p, _)| Some(rules.categories[p.category].name.as_str()) == current)
         .unwrap_or(0);
-    Some(Target {
-        category: hosts[cur],
-        next: (hosts.len() > 1).then(|| hosts[(cur + 1) % hosts.len()]),
-        sub,
-        sub_name: rules.subcategories.iter().find(|s| s.id == sub)?.name.clone(),
-    })
+    let &(at, rank) = hosts.get(cur)?;
+    Some(Target { at, rank, next: (hosts.len() > 1).then(|| hosts[(cur + 1) % hosts.len()].0) })
 }
 
-pub fn label(category: &Category, sub_name: &str) -> String {
-    format!("{} > {}", category.name, sub_name)
+/// `<category> > <subcategory>`
+pub fn label(rules: &Rules, at: Place) -> String {
+    let c = &rules.categories[at.category];
+    format!("{} > {}", c.name, c.subcategories[at.subcategory].name)
 }
 
 /// The first notes line is listyeet's label iff it contains ` > `.
@@ -167,57 +227,49 @@ pub fn with_label(description: &str, label: Option<&str>) -> String {
     }
 }
 
-pub fn view(rules: &Rules, m: &Matcher, items: &[Todo]) -> View {
-    let sub_names: HashMap<u32, &str> = rules.subcategories.iter().map(|s| (s.id, s.name.as_str())).collect();
+pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
     let mut categories: Vec<CategoryView> = rules
         .categories
         .iter()
         .map(|c| CategoryView {
             id: c.id,
             name: c.name.clone(),
-            sections: c
-                .subcategories
-                .iter()
-                .map(|id| Section { name: sub_names[id].to_string(), items: Vec::new() })
-                .collect(),
+            sections: c.subcategories.iter().map(|s| Section { name: s.name.clone(), todos: Vec::new() }).collect(),
         })
         .collect();
     let mut unsorted = Vec::new();
-    for todo in items {
+    for todo in todos {
         let target = target(rules, m, todo);
-        let item = ItemView {
+        let row = TodoView {
             uid: todo.uid.clone(),
             summary: todo.summary.clone(),
-            next_category: target.as_ref().and_then(|t| Some(rules.categories[t.next?].id)),
+            next_category: target.as_ref().and_then(|t| Some(rules.categories[t.next?.category].id)),
+            rank: target.as_ref().map_or(0, |t| t.rank),
         };
         match target {
-            Some(t) => {
-                // the target category carries the subcategory by construction
-                let pos = rules.categories[t.category].subcategories.iter().position(|&s| s == t.sub).unwrap();
-                categories[t.category].sections[pos].items.push(item);
-            }
-            None => unsorted.push(item),
+            Some(t) => categories[t.at.category].sections[t.at.subcategory].todos.push(row),
+            None => unsorted.push(row),
         }
     }
-    let sort = |items: &mut Vec<ItemView>| items.sort_by_cached_key(|i| (i.summary.to_lowercase(), i.uid.clone()));
+    let sort = |todos: &mut Vec<TodoView>| todos.sort_by_cached_key(|t| (t.rank, t.summary.to_lowercase(), t.uid.clone()));
     for c in &mut categories {
-        c.sections.retain(|s| !s.items.is_empty());
-        c.sections.iter_mut().for_each(|s| sort(&mut s.items));
+        c.sections.retain(|s| !s.todos.is_empty());
+        c.sections.iter_mut().for_each(|s| sort(&mut s.todos));
     }
     sort(&mut unsorted);
     View { error: None, categories, unsorted }
 }
 
 /// uid -> X-APPLE-SORT-ORDER: 1..n in display order across all categories, then unsorted.
-// shortcut: dense renumbering, an inserted item rewrites every item after it; switch to gapped values if lists get long
+// shortcut: dense renumbering, an inserted todo rewrites every todo after it; switch to gapped values if lists get long
 pub fn sort_orders(view: &View) -> HashMap<String, i64> {
     view.categories
         .iter()
         .flat_map(|c| &c.sections)
-        .flat_map(|s| &s.items)
+        .flat_map(|s| &s.todos)
         .chain(&view.unsorted)
         .zip(1..)
-        .map(|(item, n)| (item.uid.clone(), n))
+        .map(|(todo, n)| (todo.uid.clone(), n))
         .collect()
 }
 
@@ -225,12 +277,23 @@ pub fn sort_orders(view: &View) -> HashMap<String, i64> {
 mod tests {
     use super::*;
 
+    fn sub(name: &str, items: &[u32]) -> Subcategory {
+        Subcategory { name: name.into(), items: items.to_vec() }
+    }
+
+    fn item(id: u32, name: &str, regex: &str) -> Item {
+        Item { id, name: name.into(), regex: regex.into() }
+    }
+
     fn rules() -> Rules {
-        let cat = |id, name: &str, subcategories: &[u32]| Category { id, name: name.into(), subcategories: subcategories.to_vec() };
-        let sub = |id, name: &str, regex: &str| Subcategory { id, name: name.into(), regex: regex.into() };
+        let cat = |id, name: &str, subcategories| Category { id, name: name.into(), subcategories };
         Rules {
-            categories: vec![cat(1, "Aldi", &[10, 11]), cat(2, "DM", &[]), cat(3, "Rewe", &[11])],
-            subcategories: vec![sub(10, "Tomaten", "tomate"), sub(11, "Quark", "quark")],
+            categories: vec![
+                cat(1, "Aldi", vec![sub("Gemüse", &[10, 12]), sub("Kühlregal", &[11])]),
+                cat(2, "DM", vec![]),
+                cat(3, "Rewe", vec![sub("Molkerei", &[11])]),
+            ],
+            items: vec![item(10, "Tomaten", "tomate"), item(11, "Quark", "quark"), item(12, "Gurken", "gurke")],
         }
     }
 
@@ -246,8 +309,14 @@ mod tests {
         }
     }
 
-    fn items(quark_description: &str) -> Vec<Todo> {
-        vec![todo("Strauchtomaten", ""), todo("QUARK", quark_description), todo("Klopapier", ""), todo("Rispentomaten", "")]
+    fn todos(quark_description: &str) -> Vec<Todo> {
+        vec![
+            todo("Strauchtomaten", ""),
+            todo("QUARK", quark_description),
+            todo("Klopapier", ""),
+            todo("Bio-Gurke", ""),
+            todo("Rispentomaten", ""),
+        ]
     }
 
     /// (category name, [(section name, [(summary, next category id)])])
@@ -258,7 +327,7 @@ mod tests {
                 let sections = c
                     .sections
                     .iter()
-                    .map(|s| (s.name.as_str(), s.items.iter().map(|i| (i.summary.as_str(), i.next_category)).collect()))
+                    .map(|s| (s.name.as_str(), s.todos.iter().map(|t| (t.summary.as_str(), t.next_category)).collect()))
                     .collect();
                 (c.name.as_str(), sections)
             })
@@ -266,39 +335,40 @@ mod tests {
     }
 
     #[test]
-    fn places_by_first_host_without_label() {
+    fn places_by_item_order_then_name() {
         let r = rules();
         let m = compile(&r).unwrap();
-        let v = view(&r, &m, &items(""));
+        let v = view(&r, &m, &todos(""));
         assert_eq!(
             shape(&v),
             vec![
                 (
                     "Aldi",
                     vec![
-                        ("Tomaten", vec![("Rispentomaten", None), ("Strauchtomaten", None)]),
-                        ("Quark", vec![("QUARK", Some(3))]),
+                        ("Gemüse", vec![("Rispentomaten", None), ("Strauchtomaten", None), ("Bio-Gurke", None)]),
+                        ("Kühlregal", vec![("QUARK", Some(3))]),
                     ]
                 ),
                 ("DM", vec![]),
                 ("Rewe", vec![]),
             ]
         );
-        assert_eq!(v.unsorted.iter().map(|i| i.summary.as_str()).collect::<Vec<_>>(), ["Klopapier"]);
+        assert_eq!(v.unsorted.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>(), ["Klopapier"]);
         let t = target(&r, &m, &todo("QUARK", "")).unwrap();
-        assert_eq!(label(&r.categories[t.category], &t.sub_name), "Aldi > Quark");
+        assert_eq!(label(&r, t.at), "Aldi > Kühlregal");
+        assert_eq!(label(&r, t.next.unwrap()), "Rewe > Molkerei");
     }
 
     #[test]
     fn label_selects_category() {
         let r = rules();
         let m = compile(&r).unwrap();
-        let v = view(&r, &m, &items("Rewe > Quark\n2 Packungen"));
+        let v = view(&r, &m, &todos("Rewe > Molkerei\n2 Packungen"));
         assert_eq!(shape(&v)[0].1.len(), 1);
-        assert_eq!(shape(&v)[2], ("Rewe", vec![("Quark", vec![("QUARK", Some(1))])]));
+        assert_eq!(shape(&v)[2], ("Rewe", vec![("Molkerei", vec![("QUARK", Some(1))])]));
 
-        let v = view(&r, &m, &items("DM > Quark"));
-        assert_eq!(shape(&v)[0].1[1], ("Quark", vec![("QUARK", Some(3))]));
+        let v = view(&r, &m, &todos("DM > Quark"));
+        assert_eq!(shape(&v)[0].1[1], ("Kühlregal", vec![("QUARK", Some(3))]));
         assert!(shape(&v)[2].1.is_empty());
     }
 
@@ -312,28 +382,31 @@ mod tests {
     }
 
     #[test]
-    fn first_matching_subcategory_wins() {
-        let r = Rules {
-            categories: vec![],
-            subcategories: vec![
-                Subcategory { id: 1, name: "Dosentomaten".into(), regex: "dose".into() },
-                Subcategory { id: 2, name: "Tomaten".into(), regex: "tomate".into() },
-            ],
-        };
-        assert_eq!(subcategory_of(&compile(&r).unwrap(), "Dosentomaten"), Some(1));
+    fn first_matching_item_wins() {
+        let r = Rules { categories: vec![], items: vec![item(1, "Dosentomaten", "dose"), item(2, "Tomaten", "tomate")] };
+        assert_eq!(item_of(&compile(&r).unwrap(), "Dosentomaten"), Some(1));
     }
 
     #[test]
     fn compile_reports_problems() {
         let mut r = rules();
-        r.subcategories[0].regex = "(".into();
+        r.items[0].regex = "(".into();
         let p = compile(&r).unwrap_err();
         assert_eq!((p.code, p.params["name"].as_str()), ("regex_invalid", "Tomaten"));
 
         let mut r = rules();
-        r.categories[1].subcategories = vec![99];
+        r.categories[1].subcategories = vec![sub("Drogerie", &[99])];
         let p = compile(&r).unwrap_err();
-        assert_eq!(p, Problem::new("unknown_subcategory", [("name", "DM".into()), ("id", "99".into())]));
+        assert_eq!(p, Problem::new("unknown_item", [("name", "DM".into()), ("id", "99".into())]));
+
+        let mut r = rules();
+        r.categories[0].subcategories[1].items.push(10);
+        let p = compile(&r).unwrap_err();
+        assert_eq!(p, Problem::new("duplicate_item", [("name", "Aldi".into()), ("id", "10".into())]));
+
+        let mut r = rules();
+        r.categories[2].subcategories[0].name = String::new();
+        assert_eq!(compile(&r).unwrap_err().code, "name_empty");
 
         let mut r = rules();
         r.categories[1].name = "Aldi".into();
@@ -348,19 +421,42 @@ mod tests {
     fn sort_orders_follow_display_order() {
         let r = rules();
         let m = compile(&r).unwrap();
-        let orders = |items: &[Todo]| {
-            let o = sort_orders(&view(&r, &m, items));
-            items.iter().map(|t| (t.summary.clone(), o[&t.uid])).collect::<HashMap<_, _>>()
+        let orders = |todos: &[Todo]| {
+            let o = sort_orders(&view(&r, &m, todos));
+            todos.iter().map(|t| (t.summary.clone(), o[&t.uid])).collect::<HashMap<_, _>>()
         };
-        let o = orders(&items(""));
-        assert_eq!([o["Rispentomaten"], o["Strauchtomaten"], o["QUARK"], o["Klopapier"]], [1, 2, 3, 4]);
+        let o = orders(&todos(""));
+        assert_eq!(
+            [o["Rispentomaten"], o["Strauchtomaten"], o["Bio-Gurke"], o["QUARK"], o["Klopapier"]],
+            [1, 2, 3, 4, 5]
+        );
 
-        let mut list = items("Rewe > Quark");
+        let mut list = todos("Rewe > Molkerei");
         list.push(todo("Cherrytomaten", ""));
         let o = orders(&list);
         assert_eq!(
-            [o["Cherrytomaten"], o["Rispentomaten"], o["Strauchtomaten"], o["QUARK"], o["Klopapier"]],
-            [1, 2, 3, 4, 5]
+            [o["Cherrytomaten"], o["Rispentomaten"], o["Strauchtomaten"], o["Bio-Gurke"], o["QUARK"], o["Klopapier"]],
+            [1, 2, 3, 4, 5, 6]
         );
+    }
+
+    #[test]
+    fn load_migrates_legacy_rules() {
+        let legacy = r#"{"categories":[{"id":1,"name":"Aldi","subcategories":[2,1]},{"id":2,"name":"DM","subcategories":[]}],
+            "subcategories":[{"id":1,"name":"Tomaten","regex":"tomate"},{"id":2,"name":"Apfel","regex":"äpfel"}]}"#;
+        let r = load(legacy.as_bytes()).unwrap();
+        assert_eq!(r.items.iter().map(|i| (i.id, i.name.as_str(), i.regex.as_str())).collect::<Vec<_>>(), [
+            (1, "Tomaten", "tomate"),
+            (2, "Apfel", "äpfel")
+        ]);
+        assert_eq!(r.categories[0].subcategories, [sub("Aldi", &[2, 1])]);
+        assert!(r.categories[1].subcategories.is_empty());
+        compile(&r).unwrap();
+
+        let current = serde_json::to_vec(&rules()).unwrap();
+        assert_eq!(load(&current).unwrap().categories[0].subcategories, rules().categories[0].subcategories);
+
+        // a corrupt file reports the current format's error
+        assert!(load(b"{\"categories\":[]}").err().unwrap().to_string().contains("items"));
     }
 }
