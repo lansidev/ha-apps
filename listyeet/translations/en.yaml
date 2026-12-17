@@ -1,0 +1,10 @@
+configuration:
+  caldav_url:
+    name: CalDAV list URL
+    description: Full URL of the CalDAV todo collection, ending with a slash, e.g. https://cloud.example.com/caldav/<user>/<list-id>/
+  username:
+    name: Username
+    description: CalDAV username
+  password:
+    name: Password
+    description: CalDAV password or app token
