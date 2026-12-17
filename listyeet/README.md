@@ -42,6 +42,19 @@ listyeet writes the placement into the first line of each sorted todo's notes (V
 
 The list on the CalDAV server is ordered like listyeet (category, subcategory and item order, then "Other") via `X-APPLE-SORT-ORDER`. In Apple Reminders, set the list to sort "Manual". Manual reordering in other clients is overwritten on the next sync.
 
+### Import / export
+
+At the bottom of the settings, the rules are shown as JSON (the content of `/data/listyeet.json`, items and categories with numeric IDs). Copy it, edit it in any editor and paste it back: **Import** validates it, replaces all categories, subcategories and items and saves immediately.
+
+### Merging amounts
+
+Open todos naming the same thing are merged on the server: one of them gets the summed amount, the others are deleted and their extra note lines are kept in the remaining todo. "Same thing" means the same text after the amount (case-insensitive) and the same kind of unit: pieces (`5 Milch`, `2x Brot`; no amount counts as 1), mass (`g`, `kg`) or volume (`ml`, `l`).
+
+- `200g Mandeln` + `350g Mandeln` → `550g Mandeln`
+- `500g Karotten` + `1kg Karotten` → `1,5kg Karotten`
+- `Milch` + `2 Milch` → `3 Milch`
+- `500g Rispentomaten` and `500g Strauchtomaten` stay separate, as do `200g Mandeln` and `2 Mandeln`.
+
 ## Updating
 
 Bump `version` in `config.yaml`, push, then Add-on Store → ⋮ → "Check for updates" → Update.

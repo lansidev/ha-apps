@@ -57,10 +57,14 @@ pub fn complete(ics: &str, stamp: &str) -> String {
     )
 }
 
-/// `""` removes DESCRIPTION; `None` keeps X-APPLE-SORT-ORDER as is.
-pub fn update(ics: &str, description: &str, sort_order: Option<i64>, stamp: &str) -> String {
+/// `None` summary keeps SUMMARY; `""` description removes DESCRIPTION; `None` sort order keeps X-APPLE-SORT-ORDER.
+pub fn update(ics: &str, summary: Option<&str>, description: &str, sort_order: Option<i64>, stamp: &str) -> String {
     let mut remove = vec!["DESCRIPTION", "DTSTAMP", "LAST-MODIFIED"];
     let mut insert = Vec::new();
+    if let Some(s) = summary {
+        remove.push("SUMMARY");
+        insert.push(format!("SUMMARY:{}", escape(s)));
+    }
     if !description.is_empty() {
         insert.push(format!("DESCRIPTION:{}", escape(description)));
     }
@@ -257,7 +261,7 @@ mod tests {
     fn update_round_trips_description_and_sort_order() {
         let ics = vtodo("SUMMARY:Quark\r\nX-APPLE-SORT-ORDER:731\r\nDESCRIPTION:old line\\nline\r\n  two\r\n");
         let desc = "Aldi > Tomaten\n2, Stück; ok";
-        let out = update(&ics, desc, Some(7), S);
+        let out = update(&ics, None, desc, Some(7), S);
         let p = parse(&out).unwrap();
         assert_eq!(p.description, desc);
         assert_eq!(p.sort_order, Some(7));
@@ -268,18 +272,24 @@ mod tests {
         assert!(!out.contains(" two"));
         assert!(out.contains(VALARM));
 
-        let kept = update(&ics, "x", None, S);
+        let kept = update(&ics, None, "x", None, S);
         assert!(kept.contains("\r\nX-APPLE-SORT-ORDER:731\r\n"));
 
-        let removed = update(&ics, "", None, S);
+        let removed = update(&ics, None, "", None, S);
         assert_eq!(parse(&removed).unwrap().description, "");
         assert_eq!(removed.matches("DESCRIPTION:").count(), 1);
         assert!(removed.contains(VALARM));
 
         let long = "Grüße äöü ß, ".repeat(16);
-        let folded = update(&ics, &long, None, S);
+        let folded = update(&ics, None, &long, None, S);
         assert!(folded.split("\r\n").all(|l| l.len() <= 75));
         assert_eq!(parse(&folded).unwrap().description, long);
+
+        let renamed = update(&ics, Some("550g Mandeln"), "", None, S);
+        assert_eq!(parse(&renamed).unwrap().summary, "550g Mandeln");
+        // the VTODO SUMMARY + the untouched VALARM one
+        assert_eq!(renamed.matches("SUMMARY:").count(), 2);
+        assert!(renamed.contains(VALARM));
     }
 
     #[test]

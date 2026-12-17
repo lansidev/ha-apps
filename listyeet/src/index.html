@@ -35,6 +35,7 @@
   .sub span { flex: 1; padding-left: 16px; }
   .card select { width: 100%; margin-top: 4px; }
   .subcard { margin: 6px 0 6px 10px; padding-left: 8px; border-left: 3px solid var(--line); }
+  textarea.json { display: block; width: 100%; min-height: 260px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.4 ui-monospace, Menlo, monospace; color: inherit; background: var(--bg); }
 </style>
 </head>
 <body>
@@ -82,6 +83,9 @@ const T = {
     err_caldav_http: 'CalDAV server answered HTTP {status}',
     err_caldav_network: 'CalDAV server unreachable: {detail}',
     err_caldav_xml: 'Invalid CalDAV response: {detail}',
+    json: 'Import / export (JSON)',
+    json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories and items and saves immediately.',
+    import: 'Import',
   },
   de: {
     settings: 'Einstellungen',
@@ -120,6 +124,9 @@ const T = {
     err_caldav_http: 'CalDAV-Server antwortete mit HTTP {status}',
     err_caldav_network: 'CalDAV-Server nicht erreichbar: {detail}',
     err_caldav_xml: 'Ungültige CalDAV-Antwort: {detail}',
+    json: 'Import / Export (JSON)',
+    json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien und Elemente und speichert sofort.',
+    import: 'Importieren',
   },
 };
 console.assert(Object.keys(T.en).sort().join() === Object.keys(T.de).sort().join(), 'i18n keys differ');
@@ -142,6 +149,7 @@ let actionError = null;    // cleared on the next user action
 let loadError = null;      // cleared on the next successful load
 let busy = false;          // a request is in flight
 let draft = null;          // rules being edited; non-null = settings open
+let jsonText = '';         // import/export textarea; starts as the saved rules
 let settingsError = null;
 
 function detectLang() {
@@ -190,7 +198,7 @@ function iconButton(content, label, onclick) {
 async function request(method, url, body) {
   let r;
   try {
-    r = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    r = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   } catch (e) {
     throw new Error(t('unreachable'));
   }
@@ -280,6 +288,7 @@ async function openSettings() {
   actionError = null;
   try {
     draft = await request('GET', 'api/rules');
+    jsonText = JSON.stringify(draft, null, 2);
   } catch (e) {
     actionError = e.message;
   }
@@ -294,9 +303,9 @@ function closeSettings() {
   load();
 }
 
-async function save() {
+async function save(body) {
   try {
-    await request('PUT', 'api/rules', draft);
+    await request('PUT', 'api/rules', body);
   } catch (e) {
     settingsError = e.message;
     render();
@@ -333,7 +342,7 @@ function renderSettings() {
   head.replaceChildren(
     iconButton('back', t('back'), closeSettings),
     el('h1', { textContent: t('settings') }),
-    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: save }));
+    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: () => save(draft) }));
 
   const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
   // Picking an item that another subcategory of the same category holds moves it here.
@@ -380,7 +389,11 @@ function renderSettings() {
     el('h2', { textContent: t('items') }),
     el('p', { className: 'hint', textContent: t('priority_hint') }),
     ...itemCards,
-    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addItem })));
+    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addItem })),
+    el('h2', { textContent: t('json') }),
+    el('p', { className: 'hint', textContent: t('json_hint') }),
+    el('textarea', { className: 'json', value: jsonText, spellcheck: false, ariaLabel: t('json'), oninput: e => { jsonText = e.target.value; } }),
+    el('div', { className: 'line' }, el('button', { type: 'button', textContent: t('import'), onclick: () => save(jsonText) })));
 }
 
 setLang();

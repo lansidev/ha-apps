@@ -1,8 +1,9 @@
+mod amount;
 mod caldav;
 mod ical;
 mod rules;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{ErrorKind, Read};
@@ -16,7 +17,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use caldav::{Client, PutError, Todo};
+use caldav::{Client, Todo, WriteError};
 use rules::{Matcher, Rules, View};
 
 /// User-facing error; the UI translates `code` and fills in `params`.
@@ -68,7 +69,8 @@ struct State {
 struct App {
     client: Client,
     state: Mutex<State>,
-    sync_lock: Mutex<()>,
+    /// Held for a whole sync; uids of todos merged into another one whose DELETE has not succeeded yet. They are never shown, merged or relabeled again.
+    sync_lock: Mutex<HashSet<String>>,
 }
 
 /// (status, content type, body)
@@ -89,7 +91,7 @@ fn main() {
     let app = Arc::new(App {
         client: Client::new(&options.caldav_url, &options.username, &options.password),
         state: Mutex::new(State { rules, matcher, items: Vec::new(), error: None }),
-        sync_lock: Mutex::new(()),
+        sync_lock: Mutex::new(HashSet::new()),
     });
 
     let background = Arc::clone(&app);
@@ -206,7 +208,7 @@ fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Fa
                     return Err((409, Problem::new("not_movable", [])));
                 };
                 let label = rules::label(&state.rules, next);
-                ical::update(&todo.ics, &rules::with_label(&todo.description, Some(&label)), None, &stamp)
+                ical::update(&todo.ics, None, &rules::with_label(&todo.description, Some(&label)), None, &stamp)
             }
         };
         (todo.href.clone(), todo.etag.clone(), ics)
@@ -216,18 +218,18 @@ fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Fa
             sync(app);
             Ok(json(200, &current_view(app)))
         }
-        Err(PutError::Conflict) => {
+        Err(WriteError::Conflict) => {
             sync(app);
             Err((409, Problem::new("conflict", [])))
         }
-        Err(PutError::Other(p)) => Err((502, p)),
+        Err(WriteError::Other(p)) => Err((502, p)),
     }
 }
 
-/// Fetches the list, rewrites labels and sort order where they differ, stores the result.
+/// Fetches the list, merges todos naming the same thing, rewrites labels and sort order where they differ, stores the result.
 fn sync(app: &App) {
-    let _guard = app.sync_lock.lock().unwrap();
-    let result = fetch_and_fix(app);
+    let mut absorbed = app.sync_lock.lock().unwrap();
+    let result = fetch_and_fix(app, &mut absorbed);
     let mut state = app.state.lock().unwrap();
     let problem = match result {
         Ok((items, put_problem)) => {
@@ -244,16 +246,20 @@ fn sync(app: &App) {
     state.error = problem;
 }
 
-/// Ok((open items, last PUT problem)); Err on fetch failure.
-fn fetch_and_fix(app: &App) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
-    let items = app.client.fetch_open()?;
+/// Ok((open todos, last write problem)); Err on fetch failure.
+fn fetch_and_fix(app: &App, absorbed: &mut HashSet<String>) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
+    let mut problem = None;
+    let stamp = now_stamp();
+    let mut items = fetch(app, absorbed, &mut problem)?;
+    if merge(app, &items, absorbed, &stamp, &mut problem) {
+        items = fetch(app, absorbed, &mut problem)?;
+    }
     let (rules, matcher) = {
         let state = app.state.lock().unwrap();
         (state.rules.clone(), state.matcher.clone())
     };
     let orders = rules::sort_orders(&rules::view(&rules, &matcher, &items));
-    let stamp = now_stamp();
-    let (mut wrote, mut problem) = (false, None);
+    let mut wrote = false;
     for todo in &items {
         let label = rules::target(&rules, &matcher, todo).map(|t| rules::label(&rules, t.at));
         let want = rules::with_label(&todo.description, label.as_deref());
@@ -261,12 +267,74 @@ fn fetch_and_fix(app: &App) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
         if want.trim_end() == todo.description.trim_end() && todo.sort_order == Some(order) {
             continue;
         }
-        match app.client.put(&todo.href, &todo.etag, &ical::update(&todo.ics, &want, Some(order), &stamp)) {
+        match app.client.put(&todo.href, &todo.etag, &ical::update(&todo.ics, None, &want, Some(order), &stamp)) {
             Ok(()) => wrote = true,
-            Err(PutError::Conflict) => {}
-            Err(PutError::Other(p)) => problem = Some(p),
+            Err(WriteError::Conflict) => {}
+            Err(WriteError::Other(p)) => problem = Some(p),
         }
     }
-    let items = if wrote { app.client.fetch_open()? } else { items };
+    if wrote {
+        items = fetch(app, absorbed, &mut problem)?;
+    }
     Ok((items, problem))
+}
+
+/// Open todos sorted by uid (the merge survivor is the first), without absorbed ones, whose DELETE is retried.
+fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem>) -> Result<Vec<Todo>, Problem> {
+    let mut items = app.client.fetch_open()?;
+    absorbed.retain(|uid| items.iter().any(|t| &t.uid == uid));
+    items.retain(|t| {
+        if !absorbed.contains(&t.uid) {
+            return true;
+        }
+        match app.client.delete(&t.href, &t.etag) {
+            Ok(()) => {
+                absorbed.remove(&t.uid);
+            }
+            Err(WriteError::Conflict) => {}
+            Err(WriteError::Other(p)) => *problem = Some(p),
+        }
+        false
+    });
+    items.sort_by(|a, b| a.uid.cmp(&b.uid));
+    Ok(items)
+}
+
+/// Sums the amounts of todos naming the same thing into the first one and deletes the others; true if anything was written.
+fn merge(app: &App, items: &[Todo], absorbed: &mut HashSet<String>, stamp: &str, problem: &mut Option<Problem>) -> bool {
+    let mut wrote = false;
+    for m in amount::merges(&items.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>()) {
+        let keep = &items[m.keep];
+        let mut notes = keep.description.clone();
+        for t in m.absorb.iter().map(|&i| &items[i]) {
+            for line in rules::with_label(&t.description, None).lines() {
+                if !line.trim().is_empty() && !notes.lines().any(|l| l == line) {
+                    if !notes.is_empty() {
+                        notes.push('\n');
+                    }
+                    notes.push_str(line);
+                }
+            }
+        }
+        match app.client.put(&keep.href, &keep.etag, &ical::update(&keep.ics, Some(&m.summary), &notes, None, stamp)) {
+            Ok(()) => wrote = true,
+            Err(WriteError::Conflict) => continue,
+            Err(WriteError::Other(p)) => {
+                *problem = Some(p);
+                continue;
+            }
+        }
+        for t in m.absorb.iter().map(|&i| &items[i]) {
+            // recorded before the DELETE: a failed one must never let its amount be counted again
+            absorbed.insert(t.uid.clone());
+            match app.client.delete(&t.href, &t.etag) {
+                Ok(()) => {
+                    absorbed.remove(&t.uid);
+                }
+                Err(WriteError::Conflict) => {}
+                Err(WriteError::Other(p)) => *problem = Some(p),
+            }
+        }
+    }
+    wrote
 }

@@ -1,4 +1,4 @@
-//! REPORT/PUT against one CalDAV todo collection.
+//! REPORT/PUT/DELETE against one CalDAV todo collection.
 
 use std::fmt::Display;
 use std::time::Duration;
@@ -19,8 +19,8 @@ pub struct Todo {
     pub ics: String,
 }
 
-pub enum PutError {
-    /// 412/404: the item changed or vanished on the server.
+pub enum WriteError {
+    /// The todo changed or vanished on the server.
     Conflict,
     Other(Problem),
 }
@@ -73,22 +73,35 @@ impl Client {
         parse_multistatus(&body, &self.url)
     }
 
-    pub fn put(&self, href: &str, etag: &str, ics: &str) -> Result<(), PutError> {
-        let mut req = Request::builder()
-            .method("PUT")
-            .uri(href)
-            .header("Content-Type", "text/calendar; charset=utf-8")
-            .header("Authorization", &self.auth);
+    pub fn put(&self, href: &str, etag: &str, ics: &str) -> Result<(), WriteError> {
+        match self.send("PUT", href, etag, Some("text/calendar; charset=utf-8"), ics)? {
+            200..=299 => Ok(()),
+            404 | 412 => Err(WriteError::Conflict),
+            status => Err(WriteError::Other(Problem::new("caldav_http", [("status", status.to_string())]))),
+        }
+    }
+
+    pub fn delete(&self, href: &str, etag: &str) -> Result<(), WriteError> {
+        match self.send("DELETE", href, etag, None, "")? {
+            // already gone is fine
+            200..=299 | 404 => Ok(()),
+            412 => Err(WriteError::Conflict),
+            status => Err(WriteError::Other(Problem::new("caldav_http", [("status", status.to_string())]))),
+        }
+    }
+
+    /// Status code of a conditional (`If-Match` unless `etag` is empty) write.
+    fn send(&self, method: &str, href: &str, etag: &str, content_type: Option<&str>, body: &str) -> Result<u16, WriteError> {
+        let mut req = Request::builder().method(method).uri(href).header("Authorization", &self.auth);
         if !etag.is_empty() {
             req = req.header("If-Match", etag);
         }
-        let req = req.body(ics).map_err(|e| PutError::Other(network(e)))?;
-        let res = self.agent.run(req).map_err(|e| PutError::Other(network(e)))?;
-        match res.status().as_u16() {
-            200..=299 => Ok(()),
-            404 | 412 => Err(PutError::Conflict),
-            status => Err(PutError::Other(Problem::new("caldav_http", [("status", status.to_string())]))),
+        if let Some(t) = content_type {
+            req = req.header("Content-Type", t);
         }
+        let req = req.body(body).map_err(|e| WriteError::Other(network(e)))?;
+        let res = self.agent.run(req).map_err(|e| WriteError::Other(network(e)))?;
+        Ok(res.status().as_u16())
     }
 }
 
