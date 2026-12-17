@@ -2,7 +2,7 @@ name: listyeet
 version: "0.3.0"
 slug: listyeet
 description: CalDAV todo list sorted by categories and subcategories
-url: https://github.com/lansidev/listyeet
+url: https://github.com/lansidev/ha-apps/tree/main/listyeet
 arch:
   - amd64
 ingress: true

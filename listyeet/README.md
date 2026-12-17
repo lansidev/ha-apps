@@ -12,8 +12,7 @@ Checking a todo off marks it completed on the CalDAV server. The UI and the opti
 
 ## Installation
 
-Add-on Store → ⋮ → Repositories → add `https://github.com/lansidev/listyeet`, then install **listyeet**.
-Alternatively copy the folder `listyeet/` to `/addons/listyeet` on the Home Assistant host and install it from "Local add-ons".
+Add-on Store → ⋮ → Repositories → add `https://github.com/lansidev/ha-apps`, then install **listyeet**.
 
 The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
