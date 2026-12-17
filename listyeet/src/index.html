@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>listyeet</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1c1c1e; --bg: #fff; --muted: #6b6b70; --line: #e3e3e8; --card: #f4f4f6; --accent: #0288d1; --err: #c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #f2f2f7; --bg: #111113; --muted: #9a9aa0; --line: #2c2c2e; --card: #1c1c1e; --accent: #4fc3f7; --err: #e53935; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header h1 { flex: 1; margin: 0 8px; font-size: 18px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .3; cursor: default; }
+  .tabs { flex: 1; display: flex; overflow-x: auto; scrollbar-width: none; }
+  .tab { min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; white-space: nowrap; }
+  .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
+  .icon { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: none; }
+  .icon svg { width: 24px; height: 24px; fill: currentColor; }
+  .primary { min-height: 40px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; }
+  .banner { padding: 10px 12px; background: var(--err); color: #fff; }
+  main { max-width: 720px; margin: 0 auto; padding: 4px 12px 40px; }
+  h2 { margin: 18px 0 2px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .hint { color: var(--muted); }
+  .row { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); }
+  .row label { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+  .row input { width: 22px; height: 22px; margin: 0 0 0 4px; accent-color: var(--accent); }
+  .card { margin: 8px 0; padding: 6px; border-radius: 8px; background: var(--card); }
+  .line { display: flex; align-items: center; gap: 4px; }
+  .line input, select { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--bg); }
+  .line > button:not(.icon) { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .sub span { flex: 1; padding-left: 16px; }
+  .card select { width: 100%; margin-top: 4px; }
+</style>
+</head>
+<body>
+<header id="head"></header>
+<div id="banner" class="banner" role="alert" hidden></div>
+<main id="main"></main>
+<script>
+'use strict';
+
+const T = {
+  en: {
+    settings: 'Settings',
+    back: 'Back',
+    save: 'Save',
+    move_to: 'Move to {name}',
+    other: 'Other',
+    no_categories: 'No categories yet – add them via the gear icon',
+    empty: 'Nothing on the list',
+    categories: 'Categories',
+    subcategories: 'Subcategories',
+    priority_hint: 'Order = priority: the first matching regex wins. Case-insensitive.',
+    add_subcategory: '+ Subcategory…',
+    add: 'Add',
+    name: 'Name',
+    regex: 'Regex',
+    up: 'Move up',
+    down: 'Move down',
+    remove: 'Remove',
+    unreachable: 'Add-on not reachable',
+    err_name_empty: 'Name must not be empty',
+    err_duplicate_id: 'Duplicate ID {id}',
+    err_duplicate_category_name: 'Duplicate category name "{name}"',
+    err_category_name_separator: 'Category "{name}": name must not contain " > "',
+    err_regex_empty: 'Subcategory "{name}": regex must not be empty',
+    err_regex_invalid: 'Subcategory "{name}": invalid regex: {detail}',
+    err_unknown_subcategory: 'Category "{name}" references unknown subcategory {id}',
+    err_duplicate_subcategory: 'Category "{name}" contains subcategory {id} twice',
+    err_bad_request: 'Invalid request: {detail}',
+    err_save_failed: 'Could not save rules: {detail}',
+    err_not_found: 'Item not found',
+    err_not_movable: 'Item cannot be moved',
+    err_conflict: 'Item was changed elsewhere – list reloaded, please try again',
+    err_caldav_http: 'CalDAV server answered HTTP {status}',
+    err_caldav_network: 'CalDAV server unreachable: {detail}',
+    err_caldav_xml: 'Invalid CalDAV response: {detail}',
+  },
+  de: {
+    settings: 'Einstellungen',
+    back: 'Zurück',
+    save: 'Speichern',
+    move_to: 'Verschieben nach {name}',
+    other: 'Sonstiges',
+    no_categories: 'Noch keine Kategorien – über das Zahnrad anlegen',
+    empty: 'Nichts auf der Liste',
+    categories: 'Kategorien',
+    subcategories: 'Unterkategorien',
+    priority_hint: 'Reihenfolge = Priorität: der erste passende Regex gewinnt. Groß-/Kleinschreibung egal.',
+    add_subcategory: '+ Unterkategorie…',
+    add: 'Hinzufügen',
+    name: 'Name',
+    regex: 'Regex',
+    up: 'Nach oben',
+    down: 'Nach unten',
+    remove: 'Entfernen',
+    unreachable: 'Add-on nicht erreichbar',
+    err_name_empty: 'Name darf nicht leer sein',
+    err_duplicate_id: 'Doppelte ID {id}',
+    err_duplicate_category_name: 'Kategoriename „{name}“ ist doppelt',
+    err_category_name_separator: 'Kategorie „{name}“: Name darf „ > “ nicht enthalten',
+    err_regex_empty: 'Unterkategorie „{name}“: Regex darf nicht leer sein',
+    err_regex_invalid: 'Unterkategorie „{name}“: ungültiger Regex: {detail}',
+    err_unknown_subcategory: 'Kategorie „{name}“ verweist auf unbekannte Unterkategorie {id}',
+    err_duplicate_subcategory: 'Kategorie „{name}“ enthält Unterkategorie {id} doppelt',
+    err_bad_request: 'Ungültige Anfrage: {detail}',
+    err_save_failed: 'Regeln konnten nicht gespeichert werden: {detail}',
+    err_not_found: 'Eintrag nicht gefunden',
+    err_not_movable: 'Eintrag kann nicht verschoben werden',
+    err_conflict: 'Eintrag wurde zwischenzeitlich geändert – Liste neu geladen, bitte erneut versuchen',
+    err_caldav_http: 'CalDAV-Server antwortete mit HTTP {status}',
+    err_caldav_network: 'CalDAV-Server nicht erreichbar: {detail}',
+    err_caldav_xml: 'Ungültige CalDAV-Antwort: {detail}',
+  },
+};
+console.assert(Object.keys(T.en).sort().join() === Object.keys(T.de).sort().join(), 'i18n keys differ');
+
+// Material Design Icons (mdi:cog, mdi:arrow-right, mdi:arrow-left)
+const ICONS = {
+  cog: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
+  arrow: 'M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z',
+  back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
+};
+
+const head = document.getElementById('head');
+const banner = document.getElementById('banner');
+const main = document.getElementById('main');
+
+let lang = 'en';
+let view = null;           // last GET api/view result
+let activeTab = null;      // category id
+let actionError = null;    // cleared on the next user action
+let loadError = null;      // cleared on the next successful load
+let busy = false;          // a request is in flight
+let draft = null;          // rules being edited; non-null = settings open
+let settingsError = null;
+
+function detectLang() {
+  let l;
+  try { l = window.parent.document.querySelector('home-assistant')?.hass?.language; } catch (e) { /* cross-origin outside HA */ }
+  l = l || navigator.language || 'en';
+  return l.toLowerCase().startsWith('de') ? 'de' : 'en';
+}
+
+function setLang() {
+  lang = detectLang();
+  document.documentElement.lang = lang;
+}
+
+function t(key, params = {}) {
+  return T[lang][key].replace(/\{(\w+)\}/g, (m, k) => (k in params ? params[k] : m));
+}
+
+function tp(problem) {
+  return ('err_' + problem.code) in T[lang] ? t('err_' + problem.code, problem.params) : (problem.params?.detail ?? problem.code);
+}
+
+// All CalDAV/user text goes through textContent or text nodes, never innerHTML.
+function el(tag, props, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function iconButton(content, label, onclick) {
+  return el('button', { type: 'button', className: 'icon', ariaLabel: label, title: label, disabled: !onclick, onclick },
+    content in ICONS ? icon(content) : content);
+}
+
+async function request(method, url, body) {
+  let r;
+  try {
+    r = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new Error(t('unreachable'));
+  }
+  if (!r.ok) {
+    const text = await r.text();
+    let problem;
+    try { problem = JSON.parse(text); } catch (e) { /* plain-text error */ }
+    throw new Error(problem && problem.code ? tp(problem) : text);
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+async function load() {
+  if (draft || busy) return;
+  setLang();
+  busy = true;
+  try {
+    view = await request('GET', 'api/view');
+    loadError = null;
+  } catch (e) {
+    loadError = e.message;
+  }
+  busy = false;
+  render();
+}
+
+async function act(url, uid) {
+  actionError = null;
+  busy = true;
+  let ok = false;
+  try {
+    view = await request('POST', url, { uid });
+    ok = true;
+  } catch (e) {
+    actionError = e.message;
+  }
+  busy = false;
+  if (ok) render(); else await load();
+}
+
+function showBanner(message) {
+  banner.textContent = message || '';
+  banner.hidden = !message;
+}
+
+function render() {
+  if (draft) renderSettings(); else renderMain();
+}
+
+function renderMain() {
+  showBanner(actionError || loadError || (view && view.error && tp(view.error)));
+  const gear = iconButton('cog', t('settings'), openSettings);
+  if (!view) {
+    head.replaceChildren(el('div', { className: 'tabs' }), gear);
+    main.replaceChildren();
+    return;
+  }
+  const cats = view.categories;
+  if (!cats.some(c => c.id === activeTab)) activeTab = cats.length ? cats[0].id : null;
+  const tabs = cats.map(c => el('button', {
+    type: 'button', className: 'tab' + (c.id === activeTab ? ' active' : ''), textContent: c.name,
+    onclick: () => { activeTab = c.id; actionError = null; render(); },
+  }));
+  head.replaceChildren(el('nav', { className: 'tabs' }, ...tabs), gear);
+
+  const content = [];
+  const cat = cats.find(c => c.id === activeTab);
+  if (!cat) content.push(el('p', { className: 'hint', textContent: t('no_categories') }));
+  for (const s of cat ? cat.sections : []) content.push(el('h2', { textContent: s.name }), ...s.items.map(itemRow));
+  if (view.unsorted.length) content.push(el('h2', { textContent: t('other') }), ...view.unsorted.map(itemRow));
+  if (!(cat && cat.sections.length) && !view.unsorted.length) content.push(el('p', { className: 'hint', textContent: t('empty') }));
+  main.replaceChildren(...content);
+}
+
+function itemRow(item) {
+  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', item.uid); } });
+  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: item.summary })));
+  if (item.next_category != null) {
+    const next = view.categories.find(c => c.id === item.next_category);
+    row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', item.uid)));
+  }
+  return row;
+}
+
+async function openSettings() {
+  setLang();
+  actionError = null;
+  try {
+    draft = await request('GET', 'api/rules');
+  } catch (e) {
+    actionError = e.message;
+  }
+  settingsError = null;
+  render();
+}
+
+function closeSettings() {
+  draft = null;
+  settingsError = null;
+  render();
+  load();
+}
+
+async function save() {
+  try {
+    await request('PUT', 'api/rules', draft);
+  } catch (e) {
+    settingsError = e.message;
+    render();
+    return;
+  }
+  closeSettings();
+}
+
+const nextId = list => Math.max(0, ...list.map(x => x.id)) + 1;
+
+function textInput(obj, key, label) {
+  return el('input', { value: obj[key], placeholder: label, ariaLabel: label, oninput: e => { obj[key] = e.target.value; } });
+}
+
+/// ↑ ↓ ✕ for entry i of list; onRemove gets the removed entry.
+function moveButtons(list, i, onRemove) {
+  const swap = j => { [list[i], list[j]] = [list[j], list[i]]; render(); };
+  return [
+    iconButton('↑', t('up'), i > 0 ? () => swap(i - 1) : null),
+    iconButton('↓', t('down'), i < list.length - 1 ? () => swap(i + 1) : null),
+    iconButton('✕', t('remove'), () => { const [x] = list.splice(i, 1); if (onRemove) onRemove(x); render(); }),
+  ];
+}
+
+function renderSettings() {
+  showBanner(settingsError);
+  head.replaceChildren(
+    iconButton('back', t('back'), closeSettings),
+    el('h1', { textContent: t('settings') }),
+    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: save }));
+
+  const subName = id => (draft.subcategories.find(s => s.id === id) || { name: String(id) }).name;
+  const categoryCards = draft.categories.map((c, i) => {
+    const available = draft.subcategories.filter(s => !c.subcategories.includes(s.id));
+    const select = el('select', { ariaLabel: t('add_subcategory'), onchange: () => { c.subcategories.push(Number(select.value)); render(); } },
+      el('option', { value: '', textContent: t('add_subcategory') }),
+      ...available.map(s => el('option', { value: String(s.id), textContent: s.name })));
+    return el('div', { className: 'card' },
+      el('div', { className: 'line' }, textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+      ...c.subcategories.map((id, j) => el('div', { className: 'line sub' }, el('span', { textContent: subName(id) }), ...moveButtons(c.subcategories, j))),
+      available.length ? select : null);
+  });
+  const newCategory = el('input', { placeholder: t('name'), ariaLabel: t('name') });
+  const addCategory = () => {
+    const name = newCategory.value.trim();
+    if (!name) return;
+    draft.categories.push({ id: nextId(draft.categories), name, subcategories: [] });
+    render();
+  };
+
+  const subcategoryCards = draft.subcategories.map((s, i) => el('div', { className: 'card line' },
+    textInput(s, 'name', t('name')), textInput(s, 'regex', t('regex')),
+    ...moveButtons(draft.subcategories, i, removed => {
+      for (const c of draft.categories) c.subcategories = c.subcategories.filter(id => id !== removed.id);
+    })));
+  const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
+  const newRegex = el('input', { placeholder: t('regex'), ariaLabel: t('regex') });
+  const addSubcategory = () => {
+    const name = newName.value.trim();
+    if (!name) return;
+    const regex = newRegex.value || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    draft.subcategories.push({ id: nextId(draft.subcategories), name, regex });
+    render();
+  };
+
+  main.replaceChildren(
+    el('h2', { textContent: t('categories') }),
+    ...categoryCards,
+    el('div', { className: 'line' }, newCategory, el('button', { type: 'button', textContent: t('add'), onclick: addCategory })),
+    el('h2', { textContent: t('subcategories') }),
+    el('p', { className: 'hint', textContent: t('priority_hint') }),
+    ...subcategoryCards,
+    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addSubcategory })));
+}
+
+setLang();
+render();
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

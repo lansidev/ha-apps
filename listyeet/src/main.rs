@@ -1,0 +1,269 @@
+mod caldav;
+mod ical;
+mod rules;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::process::exit;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+use caldav::{Client, PutError, Todo};
+use rules::{Matcher, Rules, View};
+
+/// User-facing error; the UI translates `code` and fills in `params`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub code: &'static str,
+    pub params: BTreeMap<&'static str, String>,
+}
+
+impl Problem {
+    pub fn new<const N: usize>(code: &'static str, params: [(&'static str, String); N]) -> Problem {
+        Problem { code, params: BTreeMap::from(params) }
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(self.code)?;
+        for (k, v) in &self.params {
+            write!(f, " {k}={v}")?;
+        }
+        Ok(())
+    }
+}
+
+const OPTIONS_PATH: &str = "/data/options.json";
+const RULES_PATH: &str = "/data/listyeet.json";
+const INDEX: &str = include_str!("index.html");
+const JSON: &str = "application/json";
+const TEXT: &str = "text/plain; charset=utf-8";
+/// Supervisor ingress proxy.
+const INGRESS: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
+
+#[derive(Deserialize)]
+struct Options {
+    caldav_url: String,
+    username: String,
+    password: String,
+}
+
+struct State {
+    rules: Rules,
+    matcher: Matcher,
+    items: Vec<Todo>,
+    error: Option<Problem>,
+}
+
+/// Lock rule: never hold `state` during HTTP or `sync`; `sync` takes `sync_lock` first, then `state` briefly.
+struct App {
+    client: Client,
+    state: Mutex<State>,
+    sync_lock: Mutex<()>,
+}
+
+/// (status, content type, body)
+type Reply = (u16, &'static str, Vec<u8>);
+type Failure = (u16, Problem);
+
+fn main() {
+    let options: Options = match fs::read(OPTIONS_PATH) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| die(format!("{OPTIONS_PATH}: {e}"))),
+        Err(e) => die(format!("{OPTIONS_PATH}: {e}")),
+    };
+    let rules: Rules = match fs::read(RULES_PATH) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| die(format!("{RULES_PATH} is corrupt: {e}"))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Rules::default(),
+        Err(e) => die(format!("{RULES_PATH}: {e}")),
+    };
+    let matcher = rules::compile(&rules).unwrap_or_else(|p| die(format!("{RULES_PATH} has invalid rules: {p}")));
+    let app = Arc::new(App {
+        client: Client::new(&options.caldav_url, &options.username, &options.password),
+        state: Mutex::new(State { rules, matcher, items: Vec::new(), error: None }),
+        sync_lock: Mutex::new(()),
+    });
+
+    let background = Arc::clone(&app);
+    thread::spawn(move || {
+        loop {
+            sync(&background);
+            thread::sleep(Duration::from_secs(15));
+        }
+    });
+
+    let server = Server::http("0.0.0.0:8099").unwrap_or_else(|e| die(format!("Cannot listen on :8099: {e}")));
+    println!("listyeet: listening on :8099, list {}", options.caldav_url);
+    for mut req in server.incoming_requests() {
+        let (status, content_type, body) = if allowed(req.remote_addr()) {
+            route(&app, &mut req).unwrap_or_else(|(status, p)| json(status, &p))
+        } else {
+            (403, TEXT, b"Forbidden".to_vec())
+        };
+        let header = Header::from_bytes(&b"Content-Type"[..], content_type.as_bytes()).expect("static header");
+        if let Err(e) = req.respond(Response::from_data(body).with_status_code(status).with_header(header)) {
+            eprintln!("Response failed: {e}");
+        }
+    }
+}
+
+fn die(message: String) -> ! {
+    eprintln!("{message}");
+    exit(1)
+}
+
+fn allowed(addr: Option<&SocketAddr>) -> bool {
+    addr.is_some_and(|a| a.ip().is_loopback() || a.ip() == INGRESS)
+}
+
+fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
+    let path = req.url().split('?').next().unwrap_or("").to_string();
+    match (req.method(), path.as_str()) {
+        (Method::Get, "/") => Ok((200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec())),
+        (Method::Get, "/api/view") => Ok(json(200, &current_view(app))),
+        (Method::Get, "/api/rules") => Ok(json(200, &app.state.lock().unwrap().rules)),
+        (Method::Put, "/api/rules") => put_rules(app, req),
+        (Method::Post, "/api/move") => item_action(app, req, Action::Move),
+        (Method::Post, "/api/complete") => item_action(app, req, Action::Complete),
+        _ => Ok((404, TEXT, b"Not found".to_vec())),
+    }
+}
+
+fn json(status: u16, value: &impl Serialize) -> Reply {
+    (status, JSON, serde_json::to_vec(value).expect("serializable"))
+}
+
+fn body<T: DeserializeOwned>(req: &mut Request) -> Result<T, Failure> {
+    serde_json::from_reader(req.as_reader().take(1 << 20))
+        .map_err(|e| (400, Problem::new("bad_request", [("detail", e.to_string())])))
+}
+
+fn now_stamp() -> String {
+    ical::utc_stamp(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
+}
+
+fn current_view(app: &App) -> View {
+    let state = app.state.lock().unwrap();
+    let mut view = rules::view(&state.rules, &state.matcher, &state.items);
+    view.error = state.error.clone();
+    view
+}
+
+fn put_rules(app: &App, req: &mut Request) -> Result<Reply, Failure> {
+    let mut rules: Rules = body(req)?;
+    for c in &mut rules.categories {
+        c.name = c.name.trim().to_string();
+    }
+    for s in &mut rules.subcategories {
+        s.name = s.name.trim().to_string();
+    }
+    let matcher = rules::compile(&rules).map_err(|p| (400, p))?;
+    save(&rules).map_err(|e| (500, Problem::new("save_failed", [("detail", e.to_string())])))?;
+    let mut state = app.state.lock().unwrap();
+    state.rules = rules;
+    state.matcher = matcher;
+    Ok((204, TEXT, Vec::new()))
+}
+
+fn save(rules: &Rules) -> std::io::Result<()> {
+    let tmp = format!("{RULES_PATH}.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(rules)?)?;
+    fs::rename(&tmp, RULES_PATH)
+}
+
+#[derive(Deserialize)]
+struct UidBody {
+    uid: String,
+}
+
+enum Action {
+    Move,
+    Complete,
+}
+
+fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Failure> {
+    let UidBody { uid } = body(req)?;
+    let stamp = now_stamp();
+    let (href, etag, ics) = {
+        let state = app.state.lock().unwrap();
+        let todo = state.items.iter().find(|t| t.uid == uid).ok_or((404, Problem::new("not_found", [])))?;
+        let ics = match action {
+            Action::Complete => ical::complete(&todo.ics, &stamp),
+            Action::Move => {
+                let target = rules::target(&state.rules, &state.matcher, todo);
+                let Some((next, sub_name)) = target.and_then(|t| Some((t.next?, t.sub_name))) else {
+                    return Err((409, Problem::new("not_movable", [])));
+                };
+                let label = rules::label(&state.rules.categories[next], &sub_name);
+                ical::update(&todo.ics, &rules::with_label(&todo.description, Some(&label)), None, &stamp)
+            }
+        };
+        (todo.href.clone(), todo.etag.clone(), ics)
+    };
+    match app.client.put(&href, &etag, &ics) {
+        Ok(()) => {
+            sync(app);
+            Ok(json(200, &current_view(app)))
+        }
+        Err(PutError::Conflict) => {
+            sync(app);
+            Err((409, Problem::new("conflict", [])))
+        }
+        Err(PutError::Other(p)) => Err((502, p)),
+    }
+}
+
+/// Fetches the list, rewrites labels and sort order where they differ, stores the result.
+fn sync(app: &App) {
+    let _guard = app.sync_lock.lock().unwrap();
+    let result = fetch_and_fix(app);
+    let mut state = app.state.lock().unwrap();
+    let problem = match result {
+        Ok((items, put_problem)) => {
+            state.items = items;
+            put_problem
+        }
+        Err(p) => Some(p),
+    };
+    match &problem {
+        Some(p) if state.error.as_ref() != Some(p) => eprintln!("Sync failed: {p}"),
+        None if state.error.is_some() => eprintln!("Sync recovered"),
+        _ => {}
+    }
+    state.error = problem;
+}
+
+/// Ok((open items, last PUT problem)); Err on fetch failure.
+fn fetch_and_fix(app: &App) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
+    let items = app.client.fetch_open()?;
+    let (rules, matcher) = {
+        let state = app.state.lock().unwrap();
+        (state.rules.clone(), state.matcher.clone())
+    };
+    let orders = rules::sort_orders(&rules::view(&rules, &matcher, &items));
+    let stamp = now_stamp();
+    let (mut wrote, mut problem) = (false, None);
+    for todo in &items {
+        let label = rules::target(&rules, &matcher, todo).map(|t| rules::label(&rules.categories[t.category], &t.sub_name));
+        let want = rules::with_label(&todo.description, label.as_deref());
+        let order = orders[&todo.uid];
+        if want.trim_end() == todo.description.trim_end() && todo.sort_order == Some(order) {
+            continue;
+        }
+        match app.client.put(&todo.href, &todo.etag, &ical::update(&todo.ics, &want, Some(order), &stamp)) {
+            Ok(()) => wrote = true,
+            Err(PutError::Conflict) => {}
+            Err(PutError::Other(p)) => problem = Some(p),
+        }
+    }
+    let items = if wrote { app.client.fetch_open()? } else { items };
+    Ok((items, problem))
+}

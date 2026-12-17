@@ -1,0 +1,20 @@
+name: listyeet
+version: "0.1.0"
+slug: listyeet
+description: CalDAV todo list sorted by categories and subcategories
+url: https://github.com/lansidev/listyeet
+arch:
+  - amd64
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:format-list-checks
+panel_title: listyeet
+panel_admin: false
+options:
+  caldav_url: null
+  username: null
+  password: null
+schema:
+  caldav_url: url
+  username: str
+  password: password
