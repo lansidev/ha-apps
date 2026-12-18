@@ -447,6 +447,9 @@ setLang();
 render();
 load();
 setInterval(load, 5000);
+// HA fades this iframe in (250 ms opacity transition) after its load event. The HA iOS app does not show what was
+// painted during that fade until the next DOM change, which was the next poll up to 5 s later; repaint when it ends.
+window.frameElement?.addEventListener('transitionend', render, { once: true });
 </script>
 </body>
 </html>
