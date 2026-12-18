@@ -502,9 +502,8 @@ setLang();
 render();
 load();
 setInterval(load, 5000);
-// The iPhone keyboard covers the bottom of the screen without resizing this iframe; whether iOS scrolls HA's page up far
-// enough to uncover the bar is not up to us. Lift the bar and the end of the list by what the keyboard still covers of
-// this frame's content box (HA pads the iframe by the safe-area insets).
+// The iPhone keyboard covers the bottom of the screen without resizing this iframe. Lift the bar and the end of the list
+// by what the keyboard still covers of this frame's content box (HA pads the iframe by the safe-area insets).
 const frame = window.frameElement;
 function lift() {
   const vv = parent.visualViewport;
@@ -513,11 +512,18 @@ function lift() {
 }
 if (frame) {
   for (const type of ['resize', 'scroll']) parent.visualViewport.addEventListener(type, lift);
-  // iOS scrolls HA's page up until its end meets the keyboard. That end is the iframe's bottom padding (home indicator
-  // inset), which then shows as a gap between bar and keyboard; drop it while typing, the keyboard covers that area.
+  // Scrolling past the end of the list scrolls HA's page up until its end meets the keyboard. That end is the iframe's
+  // bottom padding (home indicator inset), which then shows as a gap below the bar; drop it while typing.
   addInput.addEventListener('focus', () => { frame.style.paddingBottom = '0px'; });
   addInput.addEventListener('blur', () => { frame.style.removeProperty('padding-bottom'); });
 }
+// A tapped input makes iOS scroll the whole page up to reveal it, list included. Focusing it ourselves with preventScroll
+// keeps the list still and only the bar rises. Taps into the already focused input stay native (caret placement).
+addInput.addEventListener('mousedown', e => {
+  if (document.activeElement === addInput) return;
+  e.preventDefault();
+  addInput.focus({ preventScroll: true });
+});
 // HA fades this iframe in (250 ms opacity transition) after its load event. The HA iOS app does not show what was
 // painted during that fade until the next DOM change, which was the next poll up to 5 s later; repaint when it ends.
 frame?.addEventListener('transitionend', render, { once: true });
