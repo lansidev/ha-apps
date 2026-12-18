@@ -1,0 +1,41 @@
+# Local development: Radicale as the CalDAV server, listyeet built from the mounted source. See AGENTS.md.
+services:
+  radicale:
+    image: tomsquest/docker-radicale
+    ports: ["5232:5232"]
+    volumes: [radicale:/data]
+
+  # The todo collection listyeet syncs; Radicale answers 405/409 once it exists.
+  radicale-init:
+    image: curlimages/curl
+    depends_on: [radicale]
+    command: --retry 30 --retry-connrefused --retry-delay 1 -s -o /dev/null -w "MKCALENDAR %{http_code}\n" -u dev:dev -X MKCALENDAR http://radicale:5232/dev/list/
+
+  listyeet:
+    image: rust:1-alpine
+    working_dir: /src
+    command: cargo run --locked
+    init: true
+    # listyeet only answers loopback and the HA ingress proxy; host networking lets the forwarded port arrive via loopback.
+    network_mode: host
+    volumes:
+      - .:/src
+      - target:/src/target
+      - cargo:/usr/local/cargo/registry
+      - data:/data
+    configs:
+      - source: options
+        target: /data/options.json
+    depends_on:
+      radicale-init:
+        condition: service_completed_successfully
+
+configs:
+  options:
+    content: '{"caldav_url": "http://127.0.0.1:5232/dev/list/", "username": "dev", "password": "dev"}'
+
+volumes:
+  radicale:
+  target:
+  cargo:
+  data:
