@@ -24,7 +24,9 @@
   .icon svg { width: 24px; height: 24px; fill: currentColor; }
   .primary { min-height: 40px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; }
   .banner { padding: 10px 12px; background: var(--err); color: #fff; }
-  main { max-width: 720px; margin: 0 auto; padding: 4px 12px 40px; }
+  main { max-width: 720px; margin: 0 auto; padding: 4px 12px calc(80px + var(--lift, 0px)); }
+  #add { position: fixed; left: 0; right: 0; bottom: var(--lift, 0px); padding: 8px 12px; background: var(--bg); border-top: 1px solid var(--line); }
+  #add input { display: block; width: 100%; max-width: 696px; min-height: 44px; margin: 0 auto; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; font: inherit; color: inherit; background: var(--card); }
   h2 { margin: 18px 0 2px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .hint { color: var(--muted); }
   .row { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); }
@@ -44,6 +46,7 @@
 <header id="head"></header>
 <div id="banner" class="banner" role="alert" hidden></div>
 <main id="main"></main>
+<form id="add"><input autocomplete="off" enterkeyhint="enter"></form>
 <script>
 'use strict';
 
@@ -71,6 +74,7 @@ const T = {
     remove: 'Remove',
     expand: 'Expand',
     collapse: 'Collapse',
+    new_todo: 'Add to the list',
     unreachable: 'Add-on not reachable',
     err_name_empty: 'Name must not be empty',
     err_duplicate_id: 'Duplicate ID {id}',
@@ -115,6 +119,7 @@ const T = {
     remove: 'Entfernen',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
+    new_todo: 'Zur Liste hinzufügen',
     unreachable: 'Add-on nicht erreichbar',
     err_name_empty: 'Name darf nicht leer sein',
     err_duplicate_id: 'Doppelte ID {id}',
@@ -152,6 +157,8 @@ const ICONS = {
 const head = document.getElementById('head');
 const banner = document.getElementById('banner');
 const main = document.getElementById('main');
+const addForm = document.getElementById('add');
+const addInput = addForm.elements[0];
 
 let lang = 'en';
 let view = null;           // last GET api/view result
@@ -242,12 +249,13 @@ async function load() {
   if (JSON.stringify([lang, view, loadError]) !== before) render();
 }
 
-async function act(url, uid) {
+/// POSTs body to url, which answers with the new view; true on success.
+async function act(url, body) {
   actionError = null;
   busy = true;
   let ok = false;
   try {
-    view = await request('POST', url, { uid });
+    view = await request('POST', url, body);
     ok = true;
   } catch (e) {
     actionError = e.message;
@@ -255,7 +263,18 @@ async function act(url, uid) {
   busy = false;
   if (!ok) await load();
   render(); // also when load() found nothing new: shows actionError and re-enables the checkbox
+  return ok;
 }
+
+// The bar is never re-rendered, so polls keep the focus, the keyboard and what is typed. Enter submits the form.
+addForm.onsubmit = async e => {
+  e.preventDefault();
+  const summary = addInput.value.trim();
+  if (!summary) return;
+  addInput.value = '';
+  // gives the text back if adding failed and nothing new was typed meanwhile
+  if (!await act('api/add', { summary }) && !addInput.value) addInput.value = summary;
+};
 
 function showBanner(message) {
   banner.textContent = message || '';
@@ -263,6 +282,8 @@ function showBanner(message) {
 }
 
 function render() {
+  addForm.hidden = !!draft;
+  addInput.placeholder = addInput.ariaLabel = t('new_todo');
   if (draft) renderSettings(); else renderMain();
 }
 
@@ -303,11 +324,11 @@ function centerActiveTab() {
 }
 
 function todoRow(todo) {
-  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', todo.uid); } });
+  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
   const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: todo.summary })));
   if (todo.next_category != null) {
     const next = view.categories.find(c => c.id === todo.next_category);
-    row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', todo.uid)));
+    row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', { uid: todo.uid })));
   }
   return row;
 }
@@ -481,9 +502,19 @@ setLang();
 render();
 load();
 setInterval(load, 5000);
+// The iPhone keyboard covers the bottom of the screen without resizing this iframe; whether iOS scrolls HA's page up far
+// enough to uncover the bar is not up to us. Lift the bar and the end of the list by what the keyboard still covers of
+// this frame's content box (HA pads the iframe by the safe-area insets).
+const frame = window.frameElement;
+function lift() {
+  const vv = parent.visualViewport;
+  const bottom = frame.getBoundingClientRect().bottom - parseFloat(parent.getComputedStyle(frame).paddingBottom);
+  document.documentElement.style.setProperty('--lift', Math.max(0, bottom - vv.offsetTop - vv.height) + 'px');
+}
+if (frame) for (const type of ['resize', 'scroll']) parent.visualViewport.addEventListener(type, lift);
 // HA fades this iframe in (250 ms opacity transition) after its load event. The HA iOS app does not show what was
 // painted during that fade until the next DOM change, which was the next poll up to 5 s later; repaint when it ends.
-window.frameElement?.addEventListener('transitionend', render, { once: true });
+frame?.addEventListener('transitionend', render, { once: true });
 </script>
 </body>
 </html>

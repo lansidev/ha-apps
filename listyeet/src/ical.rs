@@ -77,6 +77,15 @@ pub fn update(ics: &str, summary: Option<&str>, description: &str, sort_order: O
     replace_props(ics, &remove, &insert)
 }
 
+/// A calendar resource holding one open VTODO.
+pub fn new_todo(uid: &str, summary: &str, stamp: &str) -> String {
+    format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//listyeet//EN\r\nBEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:{stamp}\r\n\
+         CREATED:{stamp}\r\nLAST-MODIFIED:{stamp}\r\n{}\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+        fold(&format!("SUMMARY:{}", escape(summary)))
+    )
+}
+
 /// `YYYYMMDDTHHMMSSZ`, via Howard Hinnant's civil_from_days.
 pub fn utc_stamp(unix_secs: u64) -> String {
     let z = (unix_secs / 86_400) as i64 + 719_468;
@@ -290,6 +299,15 @@ mod tests {
         // the VTODO SUMMARY + the untouched VALARM one
         assert_eq!(renamed.matches("SUMMARY:").count(), 2);
         assert!(renamed.contains(VALARM));
+    }
+
+    #[test]
+    fn new_todo_parses_back_open() {
+        let summary = "Rispen, Strauch; Bio äöü".repeat(5);
+        let ics = new_todo("listyeet-1", &summary, S);
+        let p = parse(&ics).unwrap();
+        assert_eq!((p.uid.as_str(), p.summary.as_str(), p.done), ("listyeet-1", summary.as_str(), false));
+        assert!(ics.split("\r\n").all(|l| l.len() <= 75));
     }
 
     #[test]

@@ -135,6 +135,7 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Put, "/api/rules") => put_rules(app, req),
         (Method::Post, "/api/move") => item_action(app, req, Action::Move),
         (Method::Post, "/api/complete") => item_action(app, req, Action::Complete),
+        (Method::Post, "/api/add") => add(app, req),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
 }
@@ -187,6 +188,26 @@ fn save(rules: &Rules) -> std::io::Result<()> {
 #[derive(Deserialize)]
 struct UidBody {
     uid: String,
+}
+
+#[derive(Deserialize)]
+struct AddBody {
+    summary: String,
+}
+
+/// Creates an open todo; the sync right after merges, labels and sorts it like any other.
+fn add(app: &App, req: &mut Request) -> Result<Reply, Failure> {
+    let AddBody { summary } = body(req)?;
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err((400, Problem::new("name_empty", [])));
+    }
+    // unique: requests are handled one at a time, and other clients use UUIDs
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let uid = format!("listyeet-{nanos:x}");
+    app.client.create(&uid, &ical::new_todo(&uid, summary, &now_stamp())).map_err(|p| (502, p))?;
+    sync(app);
+    Ok(json(200, &current_view(app)))
 }
 
 enum Action {

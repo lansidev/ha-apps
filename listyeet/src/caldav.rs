@@ -74,15 +74,23 @@ impl Client {
     }
 
     pub fn put(&self, href: &str, etag: &str, ics: &str) -> Result<(), WriteError> {
-        match self.send("PUT", href, etag, Some("text/calendar; charset=utf-8"), ics)? {
+        match self.send("PUT", href, etag, Some("text/calendar; charset=utf-8"), ics).map_err(WriteError::Other)? {
             200..=299 => Ok(()),
             404 | 412 => Err(WriteError::Conflict),
             status => Err(WriteError::Other(Problem::new("caldav_http", [("status", status.to_string())]))),
         }
     }
 
+    /// New resource `<uid>.ics` in the collection.
+    pub fn create(&self, uid: &str, ics: &str) -> Result<(), Problem> {
+        match self.send("PUT", &format!("{}{uid}.ics", self.url), "", Some("text/calendar; charset=utf-8"), ics)? {
+            200..=299 => Ok(()),
+            status => Err(Problem::new("caldav_http", [("status", status.to_string())])),
+        }
+    }
+
     pub fn delete(&self, href: &str, etag: &str) -> Result<(), WriteError> {
-        match self.send("DELETE", href, etag, None, "")? {
+        match self.send("DELETE", href, etag, None, "").map_err(WriteError::Other)? {
             // already gone is fine
             200..=299 | 404 => Ok(()),
             412 => Err(WriteError::Conflict),
@@ -91,7 +99,7 @@ impl Client {
     }
 
     /// Status code of a conditional (`If-Match` unless `etag` is empty) write.
-    fn send(&self, method: &str, href: &str, etag: &str, content_type: Option<&str>, body: &str) -> Result<u16, WriteError> {
+    fn send(&self, method: &str, href: &str, etag: &str, content_type: Option<&str>, body: &str) -> Result<u16, Problem> {
         let mut req = Request::builder().method(method).uri(href).header("Authorization", &self.auth);
         if !etag.is_empty() {
             req = req.header("If-Match", etag);
@@ -99,8 +107,8 @@ impl Client {
         if let Some(t) = content_type {
             req = req.header("Content-Type", t);
         }
-        let req = req.body(body).map_err(|e| WriteError::Other(network(e)))?;
-        let res = self.agent.run(req).map_err(|e| WriteError::Other(network(e)))?;
+        let req = req.body(body).map_err(network)?;
+        let res = self.agent.run(req).map_err(network)?;
         Ok(res.status().as_u16())
     }
 }

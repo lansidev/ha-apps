@@ -26,6 +26,8 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 ## Usage
 
+The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app.
+
 Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
