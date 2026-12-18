@@ -511,7 +511,13 @@ function lift() {
   const bottom = frame.getBoundingClientRect().bottom - parseFloat(parent.getComputedStyle(frame).paddingBottom);
   document.documentElement.style.setProperty('--lift', Math.max(0, bottom - vv.offsetTop - vv.height) + 'px');
 }
-if (frame) for (const type of ['resize', 'scroll']) parent.visualViewport.addEventListener(type, lift);
+if (frame) {
+  for (const type of ['resize', 'scroll']) parent.visualViewport.addEventListener(type, lift);
+  // iOS scrolls HA's page up until its end meets the keyboard. That end is the iframe's bottom padding (home indicator
+  // inset), which then shows as a gap between bar and keyboard; drop it while typing, the keyboard covers that area.
+  addInput.addEventListener('focus', () => { frame.style.paddingBottom = '0px'; });
+  addInput.addEventListener('blur', () => { frame.style.removeProperty('padding-bottom'); });
+}
 // HA fades this iframe in (250 ms opacity transition) after its load event. The HA iOS app does not show what was
 // painted during that fade until the next DOM change, which was the next poll up to 5 s later; repaint when it ends.
 frame?.addEventListener('transitionend', render, { once: true });
