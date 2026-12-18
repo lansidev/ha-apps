@@ -1,6 +1,6 @@
-# Kein vorgebautes Image: der Supervisor baut das Add-on direkt auf der VM.
-# spire-agent ist statisch gelinkt (pure Go), ghostunnel-alpine ist
-# musl-kompatibel — beide laufen auf dem alpine-basierten HA-Base-Image.
+# No prebuilt image: the Supervisor builds the add-on directly on the VM.
+# spire-agent is statically linked (pure Go), ghostunnel-alpine is
+# musl-compatible — both run on the alpine-based HA base image.
 FROM ghcr.io/spiffe/spire-agent:1.14.2 AS spire
 FROM docker.io/ghostunnel/ghostunnel:v1.12.0-alpine@sha256:c9d3a309429765bf6259ea292049065987ed25d65de7b2fcad31580ce5b5e6dd AS ghostunnel
 

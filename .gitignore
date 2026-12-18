@@ -1,1 +1,3 @@
 target/
+# per-feature git worktrees (see AGENTS.md)
+.worktrees/

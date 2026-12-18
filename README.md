@@ -1,12 +1,12 @@
 # ha-apps
 
-Home-Assistant-App-Repository. In Home Assistant: Einstellungen → Apps → App Store → ⋮ → Repositories →
+Home Assistant app repository. In Home Assistant: Settings → Apps → App Store → ⋮ → Repositories →
 `https://github.com/lansidev/ha-apps`.
 
-| App | Zweck |
-|-----|-------|
-| [`listyeet`](listyeet/) | CalDAV-Todo-Liste, sortiert nach Kategorien und Unterkategorien |
-| [`spire-mtls-proxy`](spire-mtls-proxy/) | spire-agent (x509pop) + ghostunnel: SPIFFE-mTLS-Endpunkt vor Home Assistant Core |
+| App | Purpose |
+|-----|---------|
+| [`listyeet`](listyeet/) | CalDAV todo list sorted by categories and subcategories |
+| [`spire-mtls-proxy`](spire-mtls-proxy/) | spire-agent (x509pop) + ghostunnel: SPIFFE mTLS endpoint in front of Home Assistant Core |
 
-Die Apps werden vom Supervisor auf dem Gerät gebaut. Ein Update erscheint nur, wenn sich `version` in der
-`config.yaml` ändert.
+The Supervisor builds the apps on the device. An update only shows up when `version` in the app's `config.yaml`
+changes.

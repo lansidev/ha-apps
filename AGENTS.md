@@ -1,15 +1,31 @@
 # ha-apps
 
-Home-Assistant-App-Repository: jeder Ordner mit `config.yaml` ist eine App. Der Supervisor baut das `Dockerfile` auf dem Gerät. App-spezifische Hinweise stehen in `<app>/AGENTS.md`.
+Home Assistant app repository: every directory with a `config.yaml` is one app. The Supervisor builds its `Dockerfile` on the device. App-specific notes are in `<app>/AGENTS.md`.
+
+## Language
+
+Everything in this repository is written in English: README.md, AGENTS.md, code comments, `config.yaml` descriptions, log and error messages, commit and PR messages. German that is functional stays German, never translate it:
+
+- the German UI translations (listyeet: `T.de` in `src/index.html`, `translations/de.yaml`)
+- German words the code matches (unit words like `gramm|stück` in the amount regex in `listyeet/src/amount.rs`)
+- German test and example data (`Kühlregal`, `Rispentomaten`, …)
+
+## Git workflow
+
+Same as in `../homelab`:
+
+- Never work directly on `main`. Every change gets its own worktree under `.worktrees/` (gitignored) on a new branch from `main`: `git worktree add .worktrees/<feature> -b <feature> origin/main`.
+- Commit every change right away in the worktree. Push the branch (`git push -u origin <feature>`) and open a PR against `main` right away (`gh pr create --base main`); later commits go to the same branch.
+- After the merge: `git worktree remove .worktrees/<feature>`, `git branch -d <feature>`, and `git pull` in the main checkout.
 
 ## Release
 
-HA bietet ein Update nur an, wenn sich `version` in `<app>/config.yaml` ändert. Jede Änderung, die aufs Gerät soll, erhöht die Version im selben Commit.
+HA only offers an update when `version` in `<app>/config.yaml` changes. Every change meant for the device bumps the version in the same commit.
 
-- Bisher: Patch für jede Änderung (auch `feat`), Minor für größere neue Funktionen (z. B. 0.2.0 Unterkategorien, 0.3.0 Import/Export und Zusammenführen).
-- **listyeet**: die Version steht an drei Stellen, alle gleich hochzählen: `listyeet/config.yaml`, `listyeet/Cargo.toml` und der Eintrag `name = "listyeet"` in `listyeet/Cargo.lock`. Das `Dockerfile` baut mit `--locked`; eine veraltete `Cargo.lock` bricht den Build auf dem Gerät ab. `cargo test --locked` prüft das lokal.
-- Für Nutzer sichtbares Verhalten gehört in die `README.md` der App.
-- Commit: Conventional Commits mit der App als Scope, Stichpunkte im Body, letzter Stichpunkt die Version:
+- So far: patch for every change (including `feat`), minor for bigger new features (e.g. 0.2.0 subcategories, 0.3.0 import/export and merging).
+- **listyeet**: the version is in three places; bump all of them to the same value: `listyeet/config.yaml`, `listyeet/Cargo.toml` and the `name = "listyeet"` entry in `listyeet/Cargo.lock`. The `Dockerfile` builds with `--locked`, so a stale `Cargo.lock` breaks the build on the device. `cargo test --locked` checks this locally.
+- User-visible behavior goes into the app's `README.md`.
+- Commit: Conventional Commits with the app as scope, bullet points in the body, the last bullet is the version:
 
   ```
   feat(listyeet): input bar for new todos
@@ -18,4 +34,4 @@ HA bietet ein Update nur an, wenn sich `version` in `<app>/config.yaml` ändert.
   - Version 0.3.6
   ```
 
-- Nach dem Push auf `main`: in HA App Store → ⋮ → Nach Updates suchen → Aktualisieren. Der Build auf dem Gerät dauert einige Minuten.
+- After the PR is merged: in HA, App Store → ⋮ → Check for updates → Update. The build on the device takes a few minutes.

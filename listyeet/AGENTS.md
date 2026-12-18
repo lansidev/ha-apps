@@ -1,51 +1,52 @@
 # listyeet
 
-Release und Versionen: siehe `../AGENTS.md`.
+Language, release and versions: see `../AGENTS.md`.
 
-## Lokale Entwicklung
+## Local development
 
-`compose.yaml` startet Radicale als CalDAV-Server und listyeet aus dem gemounteten Quellcode (`cargo run` in `rust:1-alpine`):
+`compose.yaml` starts Radicale as the CalDAV server and listyeet from the mounted source (`cargo run` in `rust:1-alpine`):
 
 ```sh
-docker compose up -d            # listyeet: http://localhost:8099/, Radicale: http://localhost:5232/ (Login dev:dev)
-docker compose restart listyeet # nach jeder Änderung an src/, auch index.html (per include_str! eingebunden)
+docker compose up -d            # listyeet: http://localhost:8099/, Radicale: http://localhost:5232/ (login dev:dev)
+docker compose restart listyeet # after every change in src/, index.html included (embedded via include_str!)
 docker compose logs -f listyeet
-docker compose down -v          # alles zurücksetzen: Todos, Regeln, Build-Cache
+docker compose down -v          # reset everything: todos, rules, build cache
 ```
 
-- Auf diesem Mac läuft Docker in colima, ohne Compose-Plugin: `colima ssh -- docker compose …` im Ordner `listyeet/`. colima mountet das Home-Verzeichnis unter demselben Pfad.
-- Der erste Build dauert ~35 s. Danach ist listyeet ~2 s nach `restart` wieder da (Target und Cargo-Registry liegen in Volumes).
-- `network_mode: host` ist nötig: listyeet antwortet nur auf Loopback und den Ingress-Proxy 172.30.32.2 (`allowed()` in `src/main.rs`). Über einen veröffentlichten Port käme die Anfrage vom Bridge-Gateway und bekäme 403. Mit Host-Netz leitet colima den Port per SSH auf 127.0.0.1 in der VM weiter.
-- `/data/options.json` steht inline in `compose.yaml` (`configs.options`), die Regeln (`/data/listyeet.json`) liegen im Volume `data`.
-- `radicale-init` legt die Liste `/dev/list/` per `MKCALENDAR` an (201, bei jedem weiteren Start 405/409).
-- Sync läuft alle 15 s und direkt nach jeder Aktion in der UI.
+- On this Mac, Docker runs in colima without the Compose plugin: `colima ssh -- docker compose …` in `listyeet/`. colima mounts the home directory at the same path.
+- The first build takes ~35 s. After that, listyeet is back ~2 s after `restart` (target and Cargo registry live in volumes).
+- `network_mode: host` is required: listyeet only answers loopback and the ingress proxy 172.30.32.2 (`allowed()` in `src/main.rs`). Through a published port, the request would come from the bridge gateway and get 403. With host networking, colima forwards the port via SSH to 127.0.0.1 inside the VM.
+- `/data/options.json` is inline in `compose.yaml` (`configs.options`); the rules (`/data/listyeet.json`) live in the `data` volume.
+- `radicale-init` creates the list `/dev/list/` via `MKCALENDAR` (201, then 405/409 on every later start).
+- From a worktree, `docker compose up -d` in `.worktrees/<feature>/listyeet` takes over the running stack: the compose project is named `listyeet` there too, so it recreates the listyeet container with that worktree's source and keeps the volumes (todos, rules, build cache). Run it in `listyeet/` of the main checkout again before removing the worktree.
+- Sync runs every 15 s and right after every action in the UI.
 
-Testdaten:
+Test data:
 
 ```sh
-# Regeln setzen (dasselbe JSON wie im Tab Import / Export)
+# set rules (same JSON as in the Import / export tab)
 curl -X PUT -H 'Content-Type: application/json' -d @rules.json http://localhost:8099/api/rules
-# Todo anlegen wie ein anderer Client (z. B. Erinnerungen am iPhone): eigene UID, ohne Label
+# add a todo like another client would (e.g. Reminders on the iPhone): own UID, no label
 curl -u dev:dev -X PUT -H 'Content-Type: text/calendar' --data-binary @todo.ics http://localhost:5232/dev/list/todo1.ics
-# Was listyeet auf den Server geschrieben hat
+# what listyeet wrote to the server
 docker compose exec radicale sh -c 'cat /data/collections/collection-root/dev/list/*.ics'
 ```
 
-Im Browser lässt sich die UI unter http://localhost:8099/ direkt bedienen. Ein Viewport von 390×760 entspricht einem iPhone.
+The UI at http://localhost:8099/ can be used directly in a browser. A 390×760 viewport matches an iPhone.
 
-## Grenzen: HA-iframe und iPhone
+## Limits: HA iframe and iPhone
 
-Unter localhost:8099 läuft listyeet nicht im iframe von HA. `window.frameElement` ist `null`, und HA schickt kein `home-assistant/properties`. Hamburger-Menü (narrow), Kiosk-Modus und das Hochrücken der Eingabeleiste über die Tastatur lassen sich deshalb nur in HA bzw. am iPhone prüfen. Was die HA-Seite dabei tut (`src/panels/app/ha-panel-app.ts` im HA-Frontend):
+At localhost:8099, listyeet does not run inside HA's iframe: `window.frameElement` is `null` and HA sends no `home-assistant/properties`. The sidebar button (narrow), kiosk mode and lifting the input bar above the keyboard can therefore only be checked in HA or on the iPhone. What the HA page does there (`src/panels/app/ha-panel-app.ts` in the HA frontend):
 
-- Ingress ist same-origin: `window.parent`, `parent.visualViewport` und `window.frameElement` sind erreichbar.
-- Das iframe hat `box-sizing: border-box` und als Padding die Safe-Area-Insets (Notch, Home-Indikator). `getBoundingClientRect()` des iframes schließt das Padding ein. Wer `handleSafeArea: true` in `home-assistant/subscribe-properties` schickt, bekommt kein Padding und muss die Insets selbst anwenden.
-- `subscribe-properties` mit `kioskMode: true` blendet HAs eigene Leiste aus. HA antwortet mit `home-assistant/properties` (`narrow`, `route`, `safeAreaInsets`) und wiederholt das bei Größenänderungen.
-- HA blendet das iframe nach dem Laden in 250 ms ein (Opacity-Transition). Die HA-iOS-App zeigt, was währenddessen gezeichnet wurde, erst nach der nächsten DOM-Änderung. Deshalb rendert listyeet bei `transitionend` neu.
-- Die iPhone-Tastatur verkleinert das iframe nicht. Wie weit iOS die HA-Seite hochschiebt, steht in `parent.visualViewport`.
+- Ingress is same-origin: `window.parent`, `parent.visualViewport` and `window.frameElement` are accessible.
+- The iframe has `box-sizing: border-box` and the safe-area insets (notch, home indicator) as padding. The iframe's `getBoundingClientRect()` includes that padding. An app sending `handleSafeArea: true` in `home-assistant/subscribe-properties` gets no padding and has to apply the insets itself.
+- `subscribe-properties` with `kioskMode: true` hides HA's own bar. HA answers with `home-assistant/properties` (`narrow`, `route`, `safeAreaInsets`) and sends it again on resize.
+- HA fades the iframe in over 250 ms after loading (opacity transition). The HA iOS app only shows what was painted during the fade after the next DOM change, so listyeet renders again on `transitionend`.
+- The iPhone keyboard does not shrink the iframe. How far iOS scrolls the HA page up is in `parent.visualViewport`.
 
 ## Checks
 
 ```sh
 cargo test --locked
-cargo clippy --locked --all-targets # eine bekannte Warnung: type_complexity in den Tests von src/rules.rs
+cargo clippy --locked --all-targets # one known warning: type_complexity in the tests of src/rules.rs
 ```
