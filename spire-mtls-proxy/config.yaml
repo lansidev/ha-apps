@@ -2,23 +2,23 @@ name: SPIRE mTLS Proxy
 version: "1.2.0"
 slug: spire_mtls_proxy
 description: >-
-  spire-agent (x509pop) + ghostunnel server: SPIFFE-mTLS-Endpunkt vor
-  Home Assistant Core fuer den Zugriff aus dem edge-1-Cluster
+  spire-agent (x509pop) + ghostunnel server: SPIFFE mTLS endpoint in front of
+  Home Assistant Core for access from the edge-1 cluster
 arch:
   - amd64
 init: false
 startup: services
 boot: auto
-# Container lauscht fix auf 8443; Host-Port bei Bedarf ueber die
-# Netzwerk-Einstellungen des Add-ons aendern (muss dann zum
-# mtls.targetPort des homeassistant-HelmRelease passen).
+# The container always listens on 8443; change the host port in the add-on's
+# network settings if needed (it must then match mtls.targetPort of the
+# homeassistant HelmRelease).
 ports:
   8443/tcp: 8443
 ports_description:
-  8443/tcp: SPIFFE-mTLS-Endpunkt (ghostunnel -> HA Core 8123)
-# Zertifikate/Bundle werden als Dateien aus /ssl gelesen (per Samba/SSH
-# dorthin legen) — mehrzeilige PEMs lassen sich nicht in Options-Felder
-# eintragen. Die Defaults passen, wenn die Dateien wie unten benannt sind.
+  8443/tcp: SPIFFE mTLS endpoint (ghostunnel -> HA Core 8123)
+# Certificates and bundle are read as files from /ssl (put them there via
+# Samba/SSH) — multi-line PEMs cannot be entered into option fields. The
+# defaults fit when the files are named as below.
 options:
   spire_server_address: spire.lab42.sh
   spire_server_port: 443
@@ -42,8 +42,8 @@ schema:
   bootstrap_key_file: str
   trust_bundle_file: str
   log_level: list(DEBUG|INFO|WARN|ERROR)
-# /ssl read-only einblenden; run.sh kopiert die Dateien nach /data und
-# setzt 0600 auf den Key.
+# Mount /ssl read-only; run.sh copies the files to /data and sets 0600 on
+# the key.
 map:
   - type: ssl
     read_only: true
