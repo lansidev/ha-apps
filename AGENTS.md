@@ -12,8 +12,6 @@ Everything in this repository is written in English: README.md, AGENTS.md, code 
 
 ## Git workflow
 
-Same as in `../homelab`:
-
 - Never work directly on `main`. Every change gets its own worktree under `.worktrees/` (gitignored) on a new branch from `main`: `git worktree add .worktrees/<feature> -b <feature> origin/main`.
 - Commit every change right away in the worktree. Push the branch (`git push -u origin <feature>`) and open a PR against `main` right away (`gh pr create --base main`); later commits go to the same branch.
 - After the merge: `git worktree remove .worktrees/<feature>`, `git branch -d <feature>`, and `git pull` in the main checkout.
