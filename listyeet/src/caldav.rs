@@ -14,6 +14,7 @@ pub struct Todo {
     pub summary: String,
     pub description: String,
     pub sort_order: Option<i64>,
+    pub done: bool,
     pub href: String,
     pub etag: String,
     pub ics: String,
@@ -55,8 +56,8 @@ impl Client {
         Client { agent, url, auth: basic_auth(user, pass) }
     }
 
-    // shortcut: fetches completed todos too and filters locally; add a server-side prop-filter if the list grows large
-    pub fn fetch_open(&self) -> Result<Vec<Todo>, Problem> {
+    /// All todos of the collection, open and completed.
+    pub fn fetch(&self) -> Result<Vec<Todo>, Problem> {
         let req = Request::builder()
             .method("REPORT")
             .uri(&self.url)
@@ -117,7 +118,7 @@ fn network(e: impl Display) -> Problem {
     Problem::new("caldav_network", [("detail", e.to_string())])
 }
 
-/// Open todos of a REPORT multistatus; hrefs made absolute against the collection URL.
+/// Todos of a REPORT multistatus; hrefs made absolute against the collection URL.
 fn parse_multistatus(xml: &str, collection_url: &str) -> Result<Vec<Todo>, Problem> {
     let doc = Document::parse(xml).map_err(|e| Problem::new("caldav_xml", [("detail", e.to_string())]))?;
     let origin = match collection_url.find("://") {
@@ -127,13 +128,14 @@ fn parse_multistatus(xml: &str, collection_url: &str) -> Result<Vec<Todo>, Probl
     let mut todos = Vec::new();
     for response in doc.descendants().filter(|n| n.has_tag_name((DAV, "response"))) {
         let Some(ics) = text(response, CALDAV, "calendar-data") else { continue };
-        let Some(p) = ical::parse(ics).filter(|p| !p.done) else { continue };
+        let Some(p) = ical::parse(ics) else { continue };
         let href = text(response, DAV, "href").unwrap_or("").trim();
         todos.push(Todo {
             uid: p.uid,
             summary: p.summary,
             description: p.description,
             sort_order: p.sort_order,
+            done: p.done,
             href: if href.starts_with('/') { format!("{origin}{href}") } else { href.to_string() },
             etag: text(response, DAV, "getetag").unwrap_or("").trim().to_string(),
             ics: ics.to_string(),
@@ -174,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn multistatus_keeps_open_todos_only() {
+    fn multistatus_parses_open_and_completed_todos() {
         let xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:multistatus xmlns:d="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <d:response>
@@ -206,7 +208,7 @@ END:VCALENDAR
   </d:response>
 </d:multistatus>"#;
         let todos = parse_multistatus(xml, "https://cloud.example/caldav/u/l/").unwrap();
-        assert_eq!(todos.len(), 1);
+        assert_eq!(todos.iter().map(|t| (t.uid.as_str(), t.done)).collect::<Vec<_>>(), [("a", false), ("b", true)]);
         let t = &todos[0];
         assert_eq!(t.uid, "a");
         assert_eq!(t.href, "https://cloud.example/caldav/u/l/a.ics");

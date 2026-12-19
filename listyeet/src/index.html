@@ -35,6 +35,7 @@
   .row label { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
   .row input { width: 22px; height: 22px; margin: 0 0 0 4px; accent-color: var(--accent); }
   .unsure { color: var(--err); }
+  .done span { color: var(--muted); text-decoration: line-through; }
   .card { margin: 8px 0; padding: 6px; border-radius: 8px; background: var(--card); }
   .line { display: flex; align-items: center; gap: 4px; }
   .line input, select { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--bg); }
@@ -56,6 +57,8 @@
 const T = {
   en: {
     settings: 'Settings',
+    show_done: 'Show completed',
+    hide_done: 'Hide completed',
     menu: 'Toggle sidebar',
     back: 'Back',
     save: 'Save',
@@ -104,6 +107,8 @@ const T = {
   },
   de: {
     settings: 'Einstellungen',
+    show_done: 'Erledigte anzeigen',
+    hide_done: 'Erledigte ausblenden',
     menu: 'Seitenleiste umschalten',
     back: 'Zurück',
     save: 'Speichern',
@@ -153,10 +158,12 @@ const T = {
 };
 console.assert(Object.keys(T.en).sort().join() === Object.keys(T.de).sort().join(), 'i18n keys differ');
 
-// Material Design Icons (mdi:menu, mdi:cog, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline)
+// Material Design Icons (mdi:menu, mdi:cog, mdi:eye, mdi:eye-off, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline)
 const ICONS = {
   menu: 'M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z',
   cog: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
+  eye: 'M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z',
+  eye_off: 'M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z',
   arrow: 'M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z',
   back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   expand: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
@@ -176,6 +183,7 @@ let activeTab = null;      // category id
 let actionError = null;    // cleared on the next user action
 let loadError = null;      // cleared on the next successful load
 let busy = false;          // a request is in flight
+let showDone = false;      // eye button: the view includes the completed todos
 let draft = null;          // rules being edited; non-null = settings open
 let settingsTab = 'categories'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
@@ -249,8 +257,9 @@ async function load() {
   const before = JSON.stringify([lang, view, loadError]);
   setLang();
   busy = true;
+  const done = showDone;
   try {
-    view = await request('GET', 'api/view');
+    view = await request('GET', done ? 'api/view?done' : 'api/view');
     loadError = null;
   } catch (e) {
     loadError = e.message;
@@ -258,6 +267,7 @@ async function load() {
   busy = false;
   // This polls every 5 s. Rebuilding an unchanged page would cut off a swipe on the tab bar or a tap in progress.
   if (JSON.stringify([lang, view, loadError]) !== before) render();
+  if (done !== showDone) load(); // the eye was toggled during the request
 }
 
 /// POSTs body to url, which answers with the new view; true on success.
@@ -265,14 +275,15 @@ async function act(url, body) {
   actionError = null;
   busy = true;
   let ok = false;
+  const done = showDone;
   try {
-    view = await request('POST', url, body);
+    view = await request('POST', done ? url + '?done' : url, body);
     ok = true;
   } catch (e) {
     actionError = e.message;
   }
   busy = false;
-  if (!ok) await load();
+  if (!ok || done !== showDone) await load(); // also when the eye was toggled during the request
   render(); // also when load() found nothing new: shows actionError and re-enables the checkbox
   return ok;
 }
@@ -302,8 +313,9 @@ function renderMain() {
   showBanner(actionError || loadError || (view && view.error && tp(view.error)));
   const menu = narrow ? [iconButton('menu', t('menu'), () => toHa('home-assistant/toggle-menu'))] : [];
   const gear = iconButton('cog', t('settings'), openSettings);
+  const eye = iconButton(showDone ? 'eye_off' : 'eye', t(showDone ? 'hide_done' : 'show_done'), () => { showDone = !showDone; render(); load(); });
   if (!view) {
-    head.replaceChildren(...menu, el('div', { className: 'tabs' }), gear);
+    head.replaceChildren(...menu, el('div', { className: 'tabs' }), eye, gear);
     main.replaceChildren();
     return;
   }
@@ -315,7 +327,7 @@ function renderMain() {
   }));
   // Every render builds a new tab bar, which starts scrolled to the left; put it back where it was.
   const nav = el('nav', { className: 'tabs', onscroll: () => { tabScroll = nav.scrollLeft; } }, ...tabs);
-  head.replaceChildren(...menu, nav, gear);
+  head.replaceChildren(...menu, nav, eye, gear);
   nav.scrollLeft = tabScroll;
 
   const content = [];
@@ -335,8 +347,9 @@ function centerActiveTab() {
 }
 
 function todoRow(todo) {
-  const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
-  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
+  // shortcut: a completed todo cannot be unchecked here (reopen it in another app), add a reopen action if that is missed
+  const box = el('input', { type: 'checkbox', checked: todo.done, disabled: todo.done, onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
+  const row = el('div', { className: todo.done ? 'row done' : 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
   if (todo.next_category != null) {
     const next = view.categories.find(c => c.id === todo.next_category);
     row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', { uid: todo.uid })));
