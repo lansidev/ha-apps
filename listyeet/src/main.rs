@@ -62,6 +62,8 @@ struct State {
     rules: Rules,
     matcher: Matcher,
     items: Vec<Todo>,
+    /// Completed todos, only shown on request.
+    done: Vec<Todo>,
     error: Option<Problem>,
 }
 
@@ -90,7 +92,7 @@ fn main() {
     let matcher = rules::compile(&rules).unwrap_or_else(|p| die(format!("{RULES_PATH} has invalid rules: {p}")));
     let app = Arc::new(App {
         client: Client::new(&options.caldav_url, &options.username, &options.password),
-        state: Mutex::new(State { rules, matcher, items: Vec::new(), error: None }),
+        state: Mutex::new(State { rules, matcher, items: Vec::new(), done: Vec::new(), error: None }),
         sync_lock: Mutex::new(HashSet::new()),
     });
 
@@ -127,15 +129,17 @@ fn allowed(addr: Option<&SocketAddr>) -> bool {
 }
 
 fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
-    let path = req.url().split('?').next().unwrap_or("").to_string();
+    let (path, query) = req.url().split_once('?').unwrap_or((req.url(), ""));
+    // `?done`: the view in the reply includes the completed todos
+    let (path, with_done) = (path.to_string(), query.split('&').any(|p| p == "done"));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => Ok((200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec())),
-        (Method::Get, "/api/view") => Ok(json(200, &current_view(app))),
+        (Method::Get, "/api/view") => Ok(json(200, &current_view(app, with_done))),
         (Method::Get, "/api/rules") => Ok(json(200, &app.state.lock().unwrap().rules)),
         (Method::Put, "/api/rules") => put_rules(app, req),
-        (Method::Post, "/api/move") => item_action(app, req, Action::Move),
-        (Method::Post, "/api/complete") => item_action(app, req, Action::Complete),
-        (Method::Post, "/api/add") => add(app, req),
+        (Method::Post, "/api/move") => item_action(app, req, Action::Move, with_done),
+        (Method::Post, "/api/complete") => item_action(app, req, Action::Complete, with_done),
+        (Method::Post, "/api/add") => add(app, req, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
 }
@@ -153,9 +157,11 @@ fn now_stamp() -> String {
     ical::utc_stamp(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
 }
 
-fn current_view(app: &App) -> View {
+/// The open todos; `with_done` adds the completed ones.
+fn current_view(app: &App, with_done: bool) -> View {
     let state = app.state.lock().unwrap();
-    let mut view = rules::view(&state.rules, &state.matcher, &state.items);
+    let done: &[Todo] = if with_done { &state.done } else { &[] };
+    let mut view = rules::view(&state.rules, &state.matcher, state.items.iter().chain(done));
     view.error = state.error.clone();
     view
 }
@@ -196,7 +202,7 @@ struct AddBody {
 }
 
 /// Creates an open todo; the sync right after merges, labels and sorts it like any other.
-fn add(app: &App, req: &mut Request) -> Result<Reply, Failure> {
+fn add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> {
     let AddBody { summary } = body(req)?;
     let summary = summary.trim();
     if summary.is_empty() {
@@ -207,7 +213,7 @@ fn add(app: &App, req: &mut Request) -> Result<Reply, Failure> {
     let uid = format!("listyeet-{nanos:x}");
     app.client.create(&uid, &ical::new_todo(&uid, summary, &now_stamp())).map_err(|p| (502, p))?;
     sync(app);
-    Ok(json(200, &current_view(app)))
+    Ok(json(200, &current_view(app, with_done)))
 }
 
 enum Action {
@@ -215,7 +221,7 @@ enum Action {
     Complete,
 }
 
-fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Failure> {
+fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) -> Result<Reply, Failure> {
     let UidBody { uid } = body(req)?;
     let stamp = now_stamp();
     let (href, etag, ics) = {
@@ -237,7 +243,7 @@ fn item_action(app: &App, req: &mut Request, action: Action) -> Result<Reply, Fa
     match app.client.put(&href, &etag, &ics) {
         Ok(()) => {
             sync(app);
-            Ok(json(200, &current_view(app)))
+            Ok(json(200, &current_view(app, with_done)))
         }
         Err(WriteError::Conflict) => {
             sync(app);
@@ -253,8 +259,9 @@ fn sync(app: &App) {
     let result = fetch_and_fix(app, &mut absorbed);
     let mut state = app.state.lock().unwrap();
     let problem = match result {
-        Ok((items, put_problem)) => {
+        Ok(((items, done), put_problem)) => {
             state.items = items;
+            state.done = done;
             put_problem
         }
         Err(p) => Some(p),
@@ -267,13 +274,16 @@ fn sync(app: &App) {
     state.error = problem;
 }
 
-/// Ok((open todos, last write problem)); Err on fetch failure.
-fn fetch_and_fix(app: &App, absorbed: &mut HashSet<String>) -> Result<(Vec<Todo>, Option<Problem>), Problem> {
+/// (open todos, completed todos)
+type Todos = (Vec<Todo>, Vec<Todo>);
+
+/// Ok((todos, last write problem)); Err on fetch failure. Completed todos are never rewritten.
+fn fetch_and_fix(app: &App, absorbed: &mut HashSet<String>) -> Result<(Todos, Option<Problem>), Problem> {
     let mut problem = None;
     let stamp = now_stamp();
-    let mut items = fetch(app, absorbed, &mut problem)?;
+    let (mut items, mut done) = fetch(app, absorbed, &mut problem)?;
     if merge(app, &items, absorbed, &stamp, &mut problem) {
-        items = fetch(app, absorbed, &mut problem)?;
+        (items, done) = fetch(app, absorbed, &mut problem)?;
     }
     let (rules, matcher) = {
         let state = app.state.lock().unwrap();
@@ -295,14 +305,14 @@ fn fetch_and_fix(app: &App, absorbed: &mut HashSet<String>) -> Result<(Vec<Todo>
         }
     }
     if wrote {
-        items = fetch(app, absorbed, &mut problem)?;
+        (items, done) = fetch(app, absorbed, &mut problem)?;
     }
-    Ok((items, problem))
+    Ok(((items, done), problem))
 }
 
-/// Open todos sorted by uid (the merge survivor is the first), without absorbed ones, whose DELETE is retried.
-fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem>) -> Result<Vec<Todo>, Problem> {
-    let mut items = app.client.fetch_open()?;
+/// Open ones sorted by uid (the merge survivor is the first), without absorbed ones, whose DELETE is retried.
+fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem>) -> Result<Todos, Problem> {
+    let (mut items, done): Todos = app.client.fetch()?.into_iter().partition(|t| !t.done);
     absorbed.retain(|uid| items.iter().any(|t| &t.uid == uid));
     items.retain(|t| {
         if !absorbed.contains(&t.uid) {
@@ -318,7 +328,7 @@ fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem
         false
     });
     items.sort_by(|a, b| a.uid.cmp(&b.uid));
-    Ok(items)
+    Ok((items, done))
 }
 
 /// Sums the amounts of todos naming the same thing into the first one and deletes the others; true if anything was written.

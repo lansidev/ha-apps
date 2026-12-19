@@ -96,6 +96,7 @@ pub struct TodoView {
     pub uid: String,
     pub summary: String,
     pub next_category: Option<u32>,
+    pub done: bool,
     #[serde(skip)]
     rank: usize,
     #[serde(skip)]
@@ -232,7 +233,8 @@ pub fn with_label(description: &str, label: Option<&str>) -> String {
     }
 }
 
-pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
+/// `todos` open and completed; a completed one comes after the open ones of its section and is never moved or suggested.
+pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a Todo>) -> View {
     let mut categories: Vec<CategoryView> = rules
         .categories
         .iter()
@@ -249,7 +251,8 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         let row = TodoView {
             uid: todo.uid.clone(),
             summary: todo.summary.clone(),
-            next_category: target.as_ref().and_then(|t| Some(rules.categories[t.next?.category].id)),
+            next_category: target.as_ref().filter(|_| !todo.done).and_then(|t| Some(rules.categories[t.next?.category].id)),
+            done: todo.done,
             rank: target.as_ref().map_or(0, |t| t.rank),
             sort_order: todo.sort_order,
         };
@@ -257,7 +260,7 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
             Some(t) => categories[t.at.category].sections[t.at.subcategory].todos.push(row),
             None => {
                 // unsorted because no item matches, not because its item is in no category
-                if item_of(m, &todo.summary).is_none() {
+                if !todo.done && item_of(m, &todo.summary).is_none() {
                     let name = amount::product(&todo.summary);
                     if !name.is_empty() {
                         unknown.push(name);
@@ -267,7 +270,7 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
             }
         }
     }
-    let sort = |todos: &mut Vec<TodoView>| todos.sort_by_cached_key(|t| (t.rank, t.summary.to_lowercase(), t.uid.clone()));
+    let sort = |todos: &mut Vec<TodoView>| todos.sort_by_cached_key(|t| (t.done, t.rank, t.summary.to_lowercase(), t.uid.clone()));
     for c in &mut categories {
         c.sections.retain(|s| !s.todos.is_empty());
         c.sections.iter_mut().for_each(|s| sort(&mut s.todos));
@@ -364,6 +367,7 @@ mod tests {
             summary: summary.into(),
             description: description.into(),
             sort_order: None,
+            done: false,
             href: String::new(),
             etag: String::new(),
             ics: String::new(),
@@ -450,6 +454,21 @@ mod tests {
         let m = compile(&r).unwrap();
         let list = ["2 Haferdrink?", "haferdrink", "Klopapier", "Quark?", "Brot", "?"].map(|s| todo(s, ""));
         assert_eq!(view(&r, &m, &list).unknown, ["Haferdrink", "Klopapier"]);
+    }
+
+    #[test]
+    fn completed_todos_follow_open_ones() {
+        let r = rules();
+        let m = compile(&r).unwrap();
+        let done = |s: &str| Todo { done: true, ..todo(s, "") };
+        let v = view(&r, &m, &[done("Cherrytomaten"), todo("Strauchtomaten", ""), done("Quark"), done("Klopapier")]);
+        // Quark: not movable to Rewe
+        assert_eq!(
+            shape(&v)[0],
+            ("Aldi", vec![("Gemüse", vec![("Strauchtomaten", None), ("Cherrytomaten", None)]), ("Kühlregal", vec![("Quark", None)])])
+        );
+        assert!(v.categories[0].sections[0].todos[1].done && v.unsorted[0].done);
+        assert!(v.unknown.is_empty());
     }
 
     #[test]

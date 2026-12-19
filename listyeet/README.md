@@ -30,6 +30,8 @@ The input bar at the bottom adds a todo: type it and press Enter (Return on the 
 
 A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red.
 
+The eye icon left of the gear also shows the completed todos, greyed out and struck through after the open ones of their subcategory; they cannot be unchecked here. The crossed-out eye hides them again. listyeet always starts with them hidden.
+
 Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. `+` adds one as an item, optionally with a regex (default: its name) and the subcategories it is available in (one per category), then **Save**; the todo is sorted right away. `✕` hides a suggestion until the settings are opened again. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
