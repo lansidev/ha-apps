@@ -65,8 +65,8 @@ const T = {
     items: 'Items',
     priority_hint: 'Order = priority: the first matching regex wins. Case-insensitive.',
     suggestions: 'Suggestions',
-    suggestions_hint: 'Todos no regex matches yet. Add one as an item (without a regex, its name is matched) and pick a subcategory, then save.',
-    pick_subcategory: 'Subcategory…',
+    suggestions_hint: 'Todos no regex matches yet. Add one as an item (without a regex, its name is matched). Pick its subcategories, one per category, and order them with ↑ ↓: the todo goes to the first, "Move to" takes it to the next. Then save.',
+    pick_subcategory: '+ Subcategory…',
     add_item: '+ Item…',
     new_category: 'New category',
     new_subcategory: 'New subcategory',
@@ -113,8 +113,8 @@ const T = {
     items: 'Elemente',
     priority_hint: 'Reihenfolge = Priorität: der erste passende Regex gewinnt. Groß-/Kleinschreibung egal.',
     suggestions: 'Vorschläge',
-    suggestions_hint: 'Einträge, auf die noch kein Regex passt. Als Element hinzufügen (ohne Regex wird der Name gesucht), Unterkategorie wählen, dann speichern.',
-    pick_subcategory: 'Unterkategorie…',
+    suggestions_hint: 'Einträge, auf die noch kein Regex passt. Als Element hinzufügen (ohne Regex wird der Name gesucht). Unterkategorien wählen, eine pro Kategorie, und mit ↑ ↓ ordnen: der Eintrag landet in der ersten, „Verschieben nach“ bringt ihn zur nächsten. Dann speichern.',
+    pick_subcategory: '+ Unterkategorie…',
     add_item: '+ Element…',
     new_category: 'Neue Kategorie',
     new_subcategory: 'Neue Unterkategorie',
@@ -176,7 +176,7 @@ let busy = false;          // a request is in flight
 let draft = null;          // rules being edited; non-null = settings open
 let settingsTab = 'categories'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
-let suggestions = [];      // view.unknown when the settings opened, as { name, regex, sub } drafts; dropped once added
+let suggestions = [];      // view.unknown when the settings opened, as { name, regex, subs } drafts (subs: draft subcategories in category order); dropped once added
 const expanded = new WeakSet(); // draft categories/subcategories shown expanded in the settings; others show only their name
 let settingsError = null;
 let narrow = false;        // HA reports a narrow screen: its own bar is hidden and ours carries the sidebar button
@@ -344,7 +344,7 @@ function todoRow(todo) {
 async function openSettings() {
   setLang();
   actionError = null;
-  suggestions = (view?.unknown ?? []).map(name => ({ name, regex: '', sub: null }));
+  suggestions = (view?.unknown ?? []).map(name => ({ name, regex: '', subs: [] }));
   try {
     draft = await request('GET', 'api/rules');
     jsonText = JSON.stringify(draft, null, 2);
@@ -443,7 +443,9 @@ function categoriesTab() {
       options.length ? select : null);
   };
   const categoryCard = (c, i) => el('div', { className: 'card' },
-    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i, removed => {
+      for (const it of draft.items) if (it.category_order) it.category_order = it.category_order.filter(id => id !== removed.id);
+    })),
     ...(expanded.has(c) ? [
       ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
       adder(t('new_subcategory'), name => {
@@ -470,34 +472,42 @@ function itemsTab() {
     })));
   const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
   const newRegex = el('input', { placeholder: t('regex'), ariaLabel: t('regex') });
-  // Adds an item (regex defaults to the escaped name), placed in subcategory sub if given; false if the name is empty.
-  const addItem = (name, regex, sub) => {
+  // Adds an item (regex defaults to the escaped name) to the subcategories of places ({ c, s }), which also set its
+  // category order; false if the name is empty.
+  const addItem = (name, regex, places) => {
     name = name.trim();
     if (!name) return false;
-    const id = nextId(draft.items);
-    draft.items.push({ id, name, regex: regex || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') });
-    if (sub) sub.items.push(id);
+    const item = { id: nextId(draft.items), name, regex: regex || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') };
+    if (places.length > 1) item.category_order = places.map(p => p.c.id);
+    draft.items.push(item);
+    for (const p of places) p.s.items.push(item.id);
     return true;
   };
-  const subs = draft.categories.flatMap(c => c.subcategories.map(s => ({ s, label: `${c.name} > ${s.name}` })));
+  const subs = draft.categories.flatMap(c => c.subcategories.map(s => ({ c, s, label: `${c.name} > ${s.name}` })));
+  const at = s => subs.find(x => x.s === s);
   const suggestionCard = sug => {
-    if (!subs.some(x => x.s === sug.sub)) sug.sub = null; // its subcategory was removed in the Categories tab
-    const select = el('select', { ariaLabel: t('pick_subcategory'), onchange: () => { sug.sub = select.value === '' ? null : subs[Number(select.value)].s; } },
-      el('option', { value: '', textContent: t('pick_subcategory') }),
-      ...subs.map((x, k) => el('option', { value: String(k), textContent: x.label, selected: x.s === sug.sub })));
+    sug.subs = sug.subs.filter(at); // drops subcategories removed in the Categories tab
+    const options = subs.flatMap((x, k) => sug.subs.includes(x.s) ? [] : [el('option', { value: String(k), textContent: x.label })]);
+    const select = el('select', { ariaLabel: t('pick_subcategory'), onchange: () => {
+      const pick = subs[Number(select.value)];
+      const k = sug.subs.findIndex(s => at(s).c === pick.c); // one subcategory per category: replaces that category's
+      if (k >= 0) sug.subs[k] = pick.s; else sug.subs.push(pick.s);
+      render();
+    } }, el('option', { value: '', textContent: t('pick_subcategory') }), ...options);
     const drop = () => { suggestions.splice(suggestions.indexOf(sug), 1); render(); };
     return el('div', { className: 'card' },
       el('div', { className: 'line' }, textInput(sug, 'name', t('name')), textInput(sug, 'regex', t('regex')),
-        iconButton('+', t('add'), () => { if (addItem(sug.name, sug.regex, sug.sub)) drop(); }),
+        iconButton('+', t('add'), () => { if (addItem(sug.name, sug.regex, sug.subs.map(at))) drop(); }),
         iconButton('✕', t('remove'), drop)),
-      subs.length ? select : null);
+      ...sug.subs.map((s, k) => el('div', { className: 'line sub' }, el('span', { textContent: at(s).label }), ...moveButtons(sug.subs, k))),
+      options.length ? select : null);
   };
   return [
     ...(suggestions.length ? [el('h2', { textContent: t('suggestions') }), el('p', { className: 'hint', textContent: t('suggestions_hint') }),
       ...suggestions.map(suggestionCard), el('h2', { textContent: t('items') })] : []),
     el('p', { className: 'hint', textContent: t('priority_hint') }),
     ...itemCards,
-    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: () => { if (addItem(newName.value, newRegex.value, null)) render(); } })),
+    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: () => { if (addItem(newName.value, newRegex.value, [])) render(); } })),
   ];
 }
 

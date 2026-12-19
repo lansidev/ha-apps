@@ -36,6 +36,10 @@ pub struct Item {
     pub id: u32,
     pub name: String,
     pub regex: String,
+    /// Category ids in the order this item rotates through them; categories carrying it that are not listed follow in
+    /// the global order, unknown ids are ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub category_order: Vec<u32>,
 }
 
 /// Rules saved by 0.1.0: categories referenced today's items (then called subcategories) directly.
@@ -182,10 +186,11 @@ pub fn item_of(m: &Matcher, summary: &str) -> Option<u32> {
     m.iter().find(|(_, re)| re.is_match(summary)).map(|(id, _)| *id)
 }
 
-/// Current place from the notes label (fallback: first category carrying the item) and the next one in rotation.
+/// Current place from the notes label (fallback: first category carrying the item, in its category order) and the next
+/// one in rotation.
 pub fn target(rules: &Rules, m: &Matcher, todo: &Todo) -> Option<Target> {
     let item = item_of(m, &todo.summary)?;
-    let hosts: Vec<(Place, usize)> = rules
+    let mut hosts: Vec<(Place, usize)> = rules
         .categories
         .iter()
         .enumerate()
@@ -196,6 +201,9 @@ pub fn target(rules: &Rules, m: &Matcher, todo: &Todo) -> Option<Target> {
             })
         })
         .collect();
+    // the item's own category order first, the rest keeps the global order (stable sort)
+    let order = rules.items.iter().find(|it| it.id == item).map(|it| it.category_order.as_slice()).unwrap_or_default();
+    hosts.sort_by_key(|(p, _)| order.iter().position(|&id| id == rules.categories[p.category].id).unwrap_or(usize::MAX));
     let current = label_category(&todo.description);
     let cur = hosts
         .iter()
@@ -343,7 +351,7 @@ mod tests {
     }
 
     fn item(id: u32, name: &str, regex: &str) -> Item {
-        Item { id, name: name.into(), regex: regex.into() }
+        Item { id, name: name.into(), regex: regex.into(), category_order: Vec::new() }
     }
 
     fn rules() -> Rules {
@@ -432,6 +440,15 @@ mod tests {
         let v = view(&r, &m, &todos("DM > Quark"));
         assert_eq!(shape(&v)[0].1[1], ("Kühlregal", vec![("QUARK", Some(3))]));
         assert!(shape(&v)[2].1.is_empty());
+    }
+
+    #[test]
+    fn category_order_sets_rotation() {
+        let mut r = rules();
+        r.items[1].category_order = vec![99, 3]; // unknown id ignored, Aldi (not listed) follows
+        let m = compile(&r).unwrap();
+        let t = target(&r, &m, &todo("QUARK", "")).unwrap();
+        assert_eq!([label(&r, t.at), label(&r, t.next.unwrap())], ["Rewe > Molkerei", "Aldi > Kühlregal"]);
     }
 
     #[test]
