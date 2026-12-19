@@ -438,6 +438,7 @@ function dragButtons(list, i) {
       startTop = block.offsetTop;
       block.classList.add('dragging');
     },
+    // shortcut: no auto-scroll at the screen edge while dragging, add it if the collapsed list no longer fits on the screen
     onpointermove: e => {
       if (!block) return;
       // Siblings whose middle the pointer passed swap places with the block. Only siblings move in the DOM:
