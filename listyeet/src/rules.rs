@@ -258,7 +258,7 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
             None => {
                 // unsorted because no item matches, not because its item is in no category
                 if item_of(m, &todo.summary).is_none() {
-                    let name = amount::product(&todo.summary.replace('?', " ")).split_whitespace().collect::<Vec<_>>().join(" ");
+                    let name = amount::product(&todo.summary);
                     if !name.is_empty() {
                         unknown.push(name);
                     }
