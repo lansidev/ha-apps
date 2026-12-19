@@ -41,7 +41,7 @@ listyeet writes the placement into the first line of each sorted todo's notes (V
 
 ### Order on the server
 
-The list on the CalDAV server is ordered like listyeet (category, subcategory and item order, then "Other") via `X-APPLE-SORT-ORDER`. In Apple Reminders, set the list to sort "Manual". Manual reordering in other clients is overwritten on the next sync.
+The list on the CalDAV server is ordered like listyeet (category, subcategory and item order, then "Other") via `X-APPLE-SORT-ORDER`. In Apple Reminders, set the list to sort "Manual". listyeet only rewrites the sort order of todos that are out of order: checking a todo off rewrites no other todo, and an added or moved todo usually only itself (rewriting a todo while Apple Reminders checks it off makes Reminders undo the check-off). Manual reordering in other clients is overwritten on the next sync.
 
 ### Import / export
 
