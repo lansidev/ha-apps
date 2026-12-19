@@ -599,6 +599,21 @@ window.addEventListener('message', e => {
 });
 toHa('home-assistant/subscribe-properties');
 
+// Swiping left goes to the next tab, swiping right to the previous one, as on iOS; in the settings too. Not on the tab
+// bar (it scrolls sideways itself), drag grips or the focused input (iOS moves the caret by dragging).
+let swipe = null;
+document.addEventListener('touchstart', e => {
+  const p = e.touches[0];
+  swipe = e.touches.length === 1 && !e.target.closest('nav, .grip, :focus') ? { x: p.clientX, y: p.clientY } : null;
+});
+document.addEventListener('touchend', e => {
+  if (!swipe) return;
+  const p = e.changedTouches[0], dx = p.clientX - swipe.x, dy = p.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return; // too short or mostly vertical (scrolling)
+  head.querySelector('.tab.active')?.[dx < 0 ? 'nextElementSibling' : 'previousElementSibling']?.click();
+});
+
 setLang();
 render();
 load();
