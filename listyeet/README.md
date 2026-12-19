@@ -56,6 +56,7 @@ Open todos naming the same thing are merged on the server: one of them gets the 
 - `200g Mandeln` + `350g Mandeln` → `550g Mandeln`
 - `500g Karotten` + `1kg Karotten` → `1,5kg Karotten`
 - `Milch` + `2 Milch` → `3 Milch`
+- `3 Tomaten` + `Tomaten?` → `4 Tomaten?`: a `?` is ignored when comparing and kept in the merged title.
 - `500g Rispentomaten` and `500g Strauchtomaten` stay separate, as do `200g Mandeln` and `2 Mandeln`.
 
 ## Updating

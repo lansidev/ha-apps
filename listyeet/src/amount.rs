@@ -35,16 +35,18 @@ pub struct Merge {
 }
 
 /// Groups titles naming the same thing; the first of each group (input order) keeps the summed title.
+/// A "?" (unsure) is ignored for grouping and wins in the merged title: `3 Tomaten` + `Tomaten?` -> `4 Tomaten?`.
 pub fn merges(summaries: &[&str]) -> Vec<Merge> {
-    let parsed: Vec<Amount> = summaries.iter().map(|s| parse(s)).collect();
+    let cleaned: Vec<String> = summaries.iter().map(|s| s.replace('?', " ")).collect();
+    let parsed: Vec<Amount> = cleaned.iter().map(|s| parse(s)).collect();
+    let names: Vec<String> = parsed.iter().map(|a| words(a.text)).collect();
     let mut index: HashMap<(String, Dim), usize> = HashMap::new();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, a) in parsed.iter().enumerate() {
-        let key = a.text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        if key.is_empty() {
+        if names[i].is_empty() {
             continue;
         }
-        let g = *index.entry((key, a.dim)).or_insert_with(|| {
+        let g = *index.entry((names[i].to_lowercase(), a.dim)).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
         });
@@ -57,14 +59,22 @@ pub fn merges(summaries: &[&str]) -> Vec<Merge> {
             let total = g.iter().try_fold(0_i64, |sum, &i| sum.checked_add(parsed[i].milli))?;
             let first = &parsed[g[0]];
             let dot = g.iter().any(|&i| parsed[i].dot);
-            Some(Merge { keep: g[0], absorb: g[1..].to_vec(), summary: format(total, first.dim, first.text, dot) })
+            let mut summary = format(total, first.dim, &names[g[0]], dot);
+            if g.iter().any(|&i| summaries[i].contains('?')) {
+                summary.push('?');
+            }
+            Some(Merge { keep: g[0], absorb: g[1..].to_vec(), summary })
         })
         .collect()
 }
 
-/// Product text after the amount ("200g Mandeln" -> "Mandeln"), trimmed.
-pub fn product(summary: &str) -> &str {
-    parse(summary).text
+/// Product name without amount and "?", whitespace collapsed ("200g Mandeln?" -> "Mandeln").
+pub fn product(summary: &str) -> String {
+    words(parse(&summary.replace('?', " ")).text)
+}
+
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// No amount counts as 1 piece.
@@ -129,6 +139,9 @@ mod tests {
         check(&["250 g Butter", "250g Butter"], &[(0, &[1], "500g Butter")]);
         check(&["2 Bund Petersilie", "1 Bund Petersilie"], &[(0, &[1], "3 Bund Petersilie")]);
         check(&["2x Brot", "1 Brot"], &[(0, &[1], "3 Brot")]);
+        check(&["3 Tomaten", "Tomaten?"], &[(0, &[1], "4 Tomaten?")]);
+        check(&["Tomaten?", "3 tomaten"], &[(0, &[1], "4 Tomaten?")]);
+        check(&["2 Bio  Milch", "Bio Milch"], &[(0, &[1], "3 Bio Milch")]);
         check(&["5 Gurken", "Gurken"], &[(0, &[1], "6 Gurken")]);
         check(&["1 Lauch", "Lauch"], &[(0, &[1], "2 Lauch")]);
         check(&["350g Mandeln", "Milch", "200g mandeln"], &[(0, &[2], "550g Mandeln")]);
