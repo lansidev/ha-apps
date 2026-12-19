@@ -485,11 +485,11 @@ function itemsTab() {
     const select = el('select', { ariaLabel: t('pick_subcategory'), onchange: () => { sug.sub = select.value === '' ? null : subs[Number(select.value)].s; } },
       el('option', { value: '', textContent: t('pick_subcategory') }),
       ...subs.map((x, k) => el('option', { value: String(k), textContent: x.label, selected: x.s === sug.sub })));
+    const drop = () => { suggestions.splice(suggestions.indexOf(sug), 1); render(); };
     return el('div', { className: 'card' },
       el('div', { className: 'line' }, textInput(sug, 'name', t('name')), textInput(sug, 'regex', t('regex')),
-        el('button', { type: 'button', textContent: t('add'), onclick: () => {
-          if (addItem(sug.name, sug.regex, sug.sub)) { suggestions.splice(suggestions.indexOf(sug), 1); render(); }
-        } })),
+        iconButton('+', t('add'), () => { if (addItem(sug.name, sug.regex, sug.sub)) drop(); }),
+        iconButton('✕', t('remove'), drop)),
       subs.length ? select : null);
   };
   return [
