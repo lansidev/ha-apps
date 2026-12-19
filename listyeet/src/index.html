@@ -196,7 +196,10 @@ let suggestions = [];      // view.unknown when the settings opened, as { name, 
 const expanded = new WeakSet(); // draft categories/subcategories shown expanded in the settings; others show only their name
 let settingsError = null;
 let narrow = false;        // HA reports a narrow screen: its own bar is hidden and ours carries the sidebar button
-let tabScroll = 0;         // scrollLeft of the category tab bar, kept across re-renders
+let tabScroll = 0;         // scrollLeft of the category tab bar, restored when it comes back from the settings
+// One category tab bar for the whole session, only its buttons are rebuilt: a new bar starts scrolled to the left, and
+// iOS animated centerActiveTab() from there instead of from the restored position, so the bar jumped around.
+const tabBar = el('nav', { className: 'tabs', onscroll: () => { tabScroll = tabBar.scrollLeft; } });
 
 function detectLang() {
   let l;
@@ -319,21 +322,24 @@ function renderMain() {
   const menu = narrow ? [iconButton('menu', t('menu'), () => toHa('home-assistant/toggle-menu'))] : [];
   const gear = iconButton('cog', t('settings'), openSettings);
   const eye = iconButton(showDone ? 'eye_off' : 'eye', t(showDone ? 'hide_done' : 'show_done'), () => { showDone = !showDone; render(); load(); });
+  const cats = view ? view.categories : [];
+  if (!cats.some(c => c.id === activeTab)) activeTab = cats.length ? cats[0].id : null;
+  tabBar.replaceChildren(...cats.map(c => el('button', {
+    type: 'button', className: 'tab' + (c.id === activeTab ? ' active' : ''), textContent: c.name,
+    onclick: () => { activeTab = c.id; actionError = null; render(); centerActiveTab(); },
+  })));
+  if (tabBar.parentNode === head) {
+    for (const x of [...head.children]) if (x !== tabBar) x.remove();
+    tabBar.before(...menu);
+    tabBar.after(eye, gear);
+  } else { // first render or back from the settings
+    head.replaceChildren(...menu, tabBar, eye, gear);
+    tabBar.scrollLeft = tabScroll;
+  }
   if (!view) {
-    head.replaceChildren(...menu, el('div', { className: 'tabs' }), eye, gear);
     main.replaceChildren();
     return;
   }
-  const cats = view.categories;
-  if (!cats.some(c => c.id === activeTab)) activeTab = cats.length ? cats[0].id : null;
-  const tabs = cats.map(c => el('button', {
-    type: 'button', className: 'tab' + (c.id === activeTab ? ' active' : ''), textContent: c.name,
-    onclick: () => { activeTab = c.id; actionError = null; render(); centerActiveTab(); },
-  }));
-  // Every render builds a new tab bar, which starts scrolled to the left; put it back where it was.
-  const nav = el('nav', { className: 'tabs', onscroll: () => { tabScroll = nav.scrollLeft; } }, ...tabs);
-  head.replaceChildren(...menu, nav, eye, gear);
-  nav.scrollLeft = tabScroll;
 
   const content = [];
   const cat = cats.find(c => c.id === activeTab);
@@ -346,9 +352,8 @@ function renderMain() {
 
 /// Scrolls the category tab bar so the active tab sits in its middle, as Android's scrollable tabs do.
 function centerActiveTab() {
-  const nav = head.querySelector('nav.tabs');
-  const bar = nav.getBoundingClientRect(), tab = nav.querySelector('.active').getBoundingClientRect();
-  nav.scrollBy({ left: tab.left + tab.width / 2 - (bar.left + bar.width / 2), behavior: 'smooth' });
+  const bar = tabBar.getBoundingClientRect(), tab = tabBar.querySelector('.active').getBoundingClientRect();
+  tabBar.scrollTo({ left: tabBar.scrollLeft + tab.left + tab.width / 2 - (bar.left + bar.width / 2), behavior: 'smooth' });
 }
 
 function todoRow(todo) {
