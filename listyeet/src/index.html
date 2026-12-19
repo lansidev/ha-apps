@@ -43,6 +43,8 @@
   .sub span { flex: 1; padding-left: 56px; }
   .card select { width: 100%; margin-top: 4px; }
   .subcard { margin: 6px 0 6px 10px; padding-left: 8px; border-left: 3px solid var(--line); }
+  .grip { cursor: grab; touch-action: none; }
+  .dragging { background: var(--card); box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
   textarea.json { display: block; width: 100%; min-height: 260px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.4 ui-monospace, Menlo, monospace; color: inherit; background: var(--bg); }
 </style>
 </head>
@@ -80,6 +82,7 @@ const T = {
     regex: 'Regex',
     up: 'Move up',
     down: 'Move down',
+    reorder: 'Drag to reorder',
     remove: 'Remove',
     expand: 'Expand',
     collapse: 'Collapse',
@@ -130,6 +133,7 @@ const T = {
     regex: 'Regex',
     up: 'Nach oben',
     down: 'Nach unten',
+    reorder: 'Zum Sortieren ziehen',
     remove: 'Entfernen',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
@@ -158,7 +162,7 @@ const T = {
 };
 console.assert(Object.keys(T.en).sort().join() === Object.keys(T.de).sort().join(), 'i18n keys differ');
 
-// Material Design Icons (mdi:menu, mdi:cog, mdi:eye, mdi:eye-off, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline)
+// Material Design Icons (mdi:menu, mdi:cog, mdi:eye, mdi:eye-off, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline, mdi:drag)
 const ICONS = {
   menu: 'M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z',
   cog: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
@@ -169,6 +173,7 @@ const ICONS = {
   expand: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
   collapse: 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
   clipboard: 'M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V5H19V19H5V5H7V7Z',
+  drag: 'M7,19V17H9V19H7M11,19V17H13V19H11M15,19V17H17V19H15M7,15V13H9V15H7M11,15V13H13V15H11M15,15V13H17V15H15M7,11V9H9V11H7M11,11V9H13V11H11M15,11V9H17V11H15M7,7V5H9V7H7M11,7V5H13V7H11M15,7V5H17V7H15Z',
 };
 
 const head = document.getElementById('head');
@@ -395,14 +400,60 @@ function textInput(obj, key, label) {
   return el('input', { value: obj[key], placeholder: label, ariaLabel: label, oninput: e => { obj[key] = e.target.value; } });
 }
 
+/// ✕ for entry i of list; onRemove gets the removed entry.
+function removeButton(list, i, onRemove) {
+  return iconButton('✕', t('remove'), () => { const [x] = list.splice(i, 1); if (onRemove) onRemove(x); render(); });
+}
+
 /// ↑ ↓ ✕ for entry i of list; onRemove gets the removed entry.
 function moveButtons(list, i, onRemove) {
   const swap = j => { [list[i], list[j]] = [list[j], list[i]]; render(); };
   return [
     iconButton('↑', t('up'), i > 0 ? () => swap(i - 1) : null),
     iconButton('↓', t('down'), i < list.length - 1 ? () => swap(i + 1) : null),
-    iconButton('✕', t('remove'), () => { const [x] = list.splice(i, 1); if (onRemove) onRemove(x); render(); }),
+    removeButton(list, i, onRemove),
   ];
+}
+
+/// Grip and ✕ for entry i of list. Dragging the grip moves the entry's block (closest .card/.subcard) among its siblings
+/// of the same class, which map 1:1 to list; ↑/↓ move it while the grip has the keyboard focus.
+function dragButtons(list, i) {
+  let block = null, cls, startY, startTop;
+  const middle = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
+  const grip = el('button', {
+    type: 'button', className: 'icon grip', ariaLabel: t('reorder'), title: t('reorder'),
+    onkeydown: e => {
+      const j = { ArrowUp: i - 1, ArrowDown: i + 1 }[e.key];
+      if (!(j in list)) return;
+      e.preventDefault();
+      [list[i], list[j]] = [list[j], list[i]];
+      render();
+    },
+    onpointerdown: e => {
+      e.preventDefault(); // no text selection while dragging with the mouse
+      grip.setPointerCapture(e.pointerId);
+      block = grip.closest('.card, .subcard');
+      cls = block.classList[0];
+      startY = e.pageY;
+      startTop = block.offsetTop;
+      block.classList.add('dragging');
+    },
+    onpointermove: e => {
+      if (!block) return;
+      // Siblings whose middle the pointer passed swap places with the block. Only siblings move in the DOM:
+      // moving the block would drop the grip's pointer capture.
+      for (let s; (s = block.nextElementSibling)?.classList.contains(cls) && e.clientY > middle(s);) block.before(s);
+      for (let s; (s = block.previousElementSibling)?.classList.contains(cls) && e.clientY < middle(s);) block.after(s);
+      block.style.transform = `translateY(${e.pageY - startY - (block.offsetTop - startTop)}px)`; // follows the pointer
+    },
+    // Follows pointerup, pointercancel and any other end of the capture: keeps the order as shown.
+    onlostpointercapture: () => {
+      const to = [...block.parentElement.children].filter(x => x.classList.contains(cls)).indexOf(block);
+      list.splice(to, 0, ...list.splice(i, 1));
+      render();
+    },
+  }, icon('drag'));
+  return [grip, removeButton(list, i)];
 }
 
 /// Text input + Add button; passes the trimmed, non-empty name to onName, then re-renders.
@@ -442,7 +493,7 @@ function categoriesTab() {
   const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
   // Picking an item that another subcategory of the same category holds moves it here.
   const subcategoryBlock = (c, s, j) => {
-    const nameLine = el('div', { className: 'line' }, toggleButton(s), textInput(s, 'name', t('name')), ...moveButtons(c.subcategories, j));
+    const nameLine = el('div', { className: 'line' }, toggleButton(s), textInput(s, 'name', t('name')), ...dragButtons(c.subcategories, j));
     if (!expanded.has(s)) return el('div', { className: 'subcard' }, nameLine);
     const options = draft.items.filter(it => !s.items.includes(it.id)).map(it => {
       const owner = c.subcategories.find(o => o.items.includes(it.id));
@@ -459,7 +510,7 @@ function categoriesTab() {
       options.length ? select : null);
   };
   const categoryCard = (c, i) => el('div', { className: 'card' },
-    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...moveButtons(draft.categories, i)),
+    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...dragButtons(draft.categories, i)),
     ...(expanded.has(c) ? [
       ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
       adder(t('new_subcategory'), name => {
