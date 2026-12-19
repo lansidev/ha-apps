@@ -130,8 +130,8 @@ fn allowed(addr: Option<&SocketAddr>) -> bool {
 
 fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
     let (path, query) = req.url().split_once('?').unwrap_or((req.url(), ""));
-    // `?done`: the view in the reply includes the completed todos
-    let (path, with_done) = (path.to_string(), query.split('&').any(|p| p == "done"));
+    // `?done`: the view in the reply includes the completed todos. HA ingress forwards it as `?done=`.
+    let (path, with_done) = (path.to_string(), query.split('&').any(|p| p == "done" || p.starts_with("done=")));
     match (req.method(), path.as_str()) {
         (Method::Get, "/") => Ok((200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec())),
         (Method::Get, "/api/view") => Ok(json(200, &current_view(app, with_done))),
