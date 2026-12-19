@@ -6,6 +6,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::Problem;
+use crate::amount;
 use crate::caldav::Todo;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -73,6 +74,8 @@ pub struct View {
     pub error: Option<Problem>,
     pub categories: Vec<CategoryView>,
     pub unsorted: Vec<TodoView>,
+    /// Product names (amount and "?" dropped) of open todos no item matches, deduplicated, alphabetical: suggestions for new items.
+    pub unknown: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -240,6 +243,7 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         })
         .collect();
     let mut unsorted = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
     for todo in todos {
         let target = target(rules, m, todo);
         let row = TodoView {
@@ -251,7 +255,16 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         };
         match target {
             Some(t) => categories[t.at.category].sections[t.at.subcategory].todos.push(row),
-            None => unsorted.push(row),
+            None => {
+                // unsorted because no item matches, not because its item is in no category
+                if item_of(m, &todo.summary).is_none() {
+                    let name = amount::product(&todo.summary.replace('?', " ")).split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !name.is_empty() {
+                        unknown.push(name);
+                    }
+                }
+                unsorted.push(row);
+            }
         }
     }
     let sort = |todos: &mut Vec<TodoView>| todos.sort_by_cached_key(|t| (t.rank, t.summary.to_lowercase(), t.uid.clone()));
@@ -260,7 +273,9 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         c.sections.iter_mut().for_each(|s| sort(&mut s.todos));
     }
     sort(&mut unsorted);
-    View { error: None, categories, unsorted }
+    unknown.sort_by_cached_key(|s| s.to_lowercase());
+    unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+    View { error: None, categories, unsorted, unknown }
 }
 
 /// Gap between the sort orders listyeet assigns, so todos added later fit in between.
@@ -400,6 +415,7 @@ mod tests {
             ]
         );
         assert_eq!(v.unsorted.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>(), ["Klopapier"]);
+        assert_eq!(v.unknown, ["Klopapier"]);
         let t = target(&r, &m, &todo("QUARK", "")).unwrap();
         assert_eq!(label(&r, t.at), "Aldi > Kühlregal");
         assert_eq!(label(&r, t.next.unwrap()), "Rewe > Molkerei");
@@ -425,6 +441,15 @@ mod tests {
         assert_eq!(with_label("Aldi > Quark", None), "");
         assert_eq!(with_label("Aldi > Quark\nweich", None), "weich");
         assert_eq!(with_label("", Some("X > Y")), "X > Y");
+    }
+
+    #[test]
+    fn unknown_lists_unmatched_products() {
+        let mut r = rules();
+        r.items.push(item(13, "Brot", "brot")); // known, but in no subcategory
+        let m = compile(&r).unwrap();
+        let list = ["2 Haferdrink?", "haferdrink", "Klopapier", "Quark?", "Brot", "?"].map(|s| todo(s, ""));
+        assert_eq!(view(&r, &m, &list).unknown, ["Haferdrink", "Klopapier"]);
     }
 
     #[test]

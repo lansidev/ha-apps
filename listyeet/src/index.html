@@ -64,6 +64,9 @@ const T = {
     categories: 'Categories',
     items: 'Items',
     priority_hint: 'Order = priority: the first matching regex wins. Case-insensitive.',
+    suggestions: 'Suggestions',
+    suggestions_hint: 'Todos no regex matches yet. Add one as an item (without a regex, its name is matched) and pick a subcategory, then save.',
+    pick_subcategory: 'Subcategory…',
     add_item: '+ Item…',
     new_category: 'New category',
     new_subcategory: 'New subcategory',
@@ -109,6 +112,9 @@ const T = {
     categories: 'Kategorien',
     items: 'Elemente',
     priority_hint: 'Reihenfolge = Priorität: der erste passende Regex gewinnt. Groß-/Kleinschreibung egal.',
+    suggestions: 'Vorschläge',
+    suggestions_hint: 'Einträge, auf die noch kein Regex passt. Als Element hinzufügen (ohne Regex wird der Name gesucht), Unterkategorie wählen, dann speichern.',
+    pick_subcategory: 'Unterkategorie…',
     add_item: '+ Element…',
     new_category: 'Neue Kategorie',
     new_subcategory: 'Neue Unterkategorie',
@@ -170,6 +176,7 @@ let busy = false;          // a request is in flight
 let draft = null;          // rules being edited; non-null = settings open
 let settingsTab = 'categories'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
+let suggestions = [];      // view.unknown when the settings opened, as { name, regex, sub } drafts; dropped once added
 const expanded = new WeakSet(); // draft categories/subcategories shown expanded in the settings; others show only their name
 let settingsError = null;
 let narrow = false;        // HA reports a narrow screen: its own bar is hidden and ours carries the sidebar button
@@ -337,6 +344,7 @@ function todoRow(todo) {
 async function openSettings() {
   setLang();
   actionError = null;
+  suggestions = (view?.unknown ?? []).map(name => ({ name, regex: '', sub: null }));
   try {
     draft = await request('GET', 'api/rules');
     jsonText = JSON.stringify(draft, null, 2);
@@ -462,17 +470,34 @@ function itemsTab() {
     })));
   const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
   const newRegex = el('input', { placeholder: t('regex'), ariaLabel: t('regex') });
-  const addItem = () => {
-    const name = newName.value.trim();
-    if (!name) return;
-    const regex = newRegex.value || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    draft.items.push({ id: nextId(draft.items), name, regex });
-    render();
+  // Adds an item (regex defaults to the escaped name), placed in subcategory sub if given; false if the name is empty.
+  const addItem = (name, regex, sub) => {
+    name = name.trim();
+    if (!name) return false;
+    const id = nextId(draft.items);
+    draft.items.push({ id, name, regex: regex || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') });
+    if (sub) sub.items.push(id);
+    return true;
+  };
+  const subs = draft.categories.flatMap(c => c.subcategories.map(s => ({ s, label: `${c.name} > ${s.name}` })));
+  const suggestionCard = sug => {
+    if (!subs.some(x => x.s === sug.sub)) sug.sub = null; // its subcategory was removed in the Categories tab
+    const select = el('select', { ariaLabel: t('pick_subcategory'), onchange: () => { sug.sub = select.value === '' ? null : subs[Number(select.value)].s; } },
+      el('option', { value: '', textContent: t('pick_subcategory') }),
+      ...subs.map((x, k) => el('option', { value: String(k), textContent: x.label, selected: x.s === sug.sub })));
+    return el('div', { className: 'card' },
+      el('div', { className: 'line' }, textInput(sug, 'name', t('name')), textInput(sug, 'regex', t('regex')),
+        el('button', { type: 'button', textContent: t('add'), onclick: () => {
+          if (addItem(sug.name, sug.regex, sug.sub)) { suggestions.splice(suggestions.indexOf(sug), 1); render(); }
+        } })),
+      subs.length ? select : null);
   };
   return [
+    ...(suggestions.length ? [el('h2', { textContent: t('suggestions') }), el('p', { className: 'hint', textContent: t('suggestions_hint') }),
+      ...suggestions.map(suggestionCard), el('h2', { textContent: t('items') })] : []),
     el('p', { className: 'hint', textContent: t('priority_hint') }),
     ...itemCards,
-    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: addItem })),
+    el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: () => { if (addItem(newName.value, newRegex.value, null)) render(); } })),
   ];
 }
 
