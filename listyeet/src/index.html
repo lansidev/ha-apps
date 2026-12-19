@@ -32,6 +32,7 @@
   .row { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); }
   .row label { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
   .row input { width: 22px; height: 22px; margin: 0 0 0 4px; accent-color: var(--accent); }
+  .unsure { color: var(--err); }
   .card { margin: 8px 0; padding: 6px; border-radius: 8px; background: var(--card); }
   .line { display: flex; align-items: center; gap: 4px; }
   .line input, select { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--bg); }
@@ -325,7 +326,7 @@ function centerActiveTab() {
 
 function todoRow(todo) {
   const box = el('input', { type: 'checkbox', onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
-  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: todo.summary })));
+  const row = el('div', { className: 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
   if (todo.next_category != null) {
     const next = view.categories.find(c => c.id === todo.next_category);
     row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', { uid: todo.uid })));
