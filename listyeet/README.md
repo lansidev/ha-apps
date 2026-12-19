@@ -30,7 +30,7 @@ The input bar at the bottom adds a todo: type it and press Enter (Return on the 
 
 A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red.
 
-Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. Add one as an item, optionally with a regex (default: its name) and a subcategory, then **Save**; the todo is sorted right away. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
+Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. `+` adds one as an item, optionally with a regex (default: its name) and subcategories (one per category), then **Save**; the todo is sorted right away. The order of the picked subcategories (↑ ↓) is the item's own category order: the todo goes to the first one, the move button takes it to the next. `✕` hides a suggestion until the settings are opened again. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
 
@@ -47,7 +47,7 @@ The list on the CalDAV server is ordered like listyeet (category, subcategory an
 
 ### Import / export
 
-The settings tab **Import / export** shows the rules as JSON (the content of `/data/listyeet.json`, items and categories with numeric IDs). Copy it, edit it in any editor and paste it back: **Import** validates it, replaces all categories, subcategories and items and saves immediately.
+The settings tab **Import / export** shows the rules as JSON (the content of `/data/listyeet.json`, items and categories with numeric IDs). Copy it, edit it in any editor and paste it back: **Import** validates it, replaces all categories, subcategories and items and saves immediately. An item's optional `category_order` (category IDs) is its own category order; categories carrying the item that are not listed follow in the order of the categories.
 
 ### Merging amounts
 
