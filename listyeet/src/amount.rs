@@ -62,6 +62,11 @@ pub fn merges(summaries: &[&str]) -> Vec<Merge> {
         .collect()
 }
 
+/// Product text after the amount ("200g Mandeln" -> "Mandeln"), trimmed.
+pub fn product(summary: &str) -> &str {
+    parse(summary).text
+}
+
 /// No amount counts as 1 piece.
 fn parse(summary: &str) -> Amount<'_> {
     let Some(c) = AMOUNT.captures(summary) else {

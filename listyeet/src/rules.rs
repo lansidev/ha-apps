@@ -6,6 +6,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::Problem;
+use crate::amount;
 use crate::caldav::Todo;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -73,6 +74,8 @@ pub struct View {
     pub error: Option<Problem>,
     pub categories: Vec<CategoryView>,
     pub unsorted: Vec<TodoView>,
+    /// Product names (amount and "?" dropped) of open todos no item matches, deduplicated, alphabetical: suggestions for new items.
+    pub unknown: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -95,6 +98,8 @@ pub struct TodoView {
     pub next_category: Option<u32>,
     #[serde(skip)]
     rank: usize,
+    #[serde(skip)]
+    sort_order: Option<i64>,
 }
 
 /// Parses saved rules. A 0.1.0 file gets one subcategory per non-empty category, named like the category.
@@ -238,6 +243,7 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         })
         .collect();
     let mut unsorted = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
     for todo in todos {
         let target = target(rules, m, todo);
         let row = TodoView {
@@ -245,10 +251,20 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
             summary: todo.summary.clone(),
             next_category: target.as_ref().and_then(|t| Some(rules.categories[t.next?.category].id)),
             rank: target.as_ref().map_or(0, |t| t.rank),
+            sort_order: todo.sort_order,
         };
         match target {
             Some(t) => categories[t.at.category].sections[t.at.subcategory].todos.push(row),
-            None => unsorted.push(row),
+            None => {
+                // unsorted because no item matches, not because its item is in no category
+                if item_of(m, &todo.summary).is_none() {
+                    let name = amount::product(&todo.summary.replace('?', " ")).split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !name.is_empty() {
+                        unknown.push(name);
+                    }
+                }
+                unsorted.push(row);
+            }
         }
     }
     let sort = |todos: &mut Vec<TodoView>| todos.sort_by_cached_key(|t| (t.rank, t.summary.to_lowercase(), t.uid.clone()));
@@ -257,20 +273,65 @@ pub fn view(rules: &Rules, m: &Matcher, todos: &[Todo]) -> View {
         c.sections.iter_mut().for_each(|s| sort(&mut s.todos));
     }
     sort(&mut unsorted);
-    View { error: None, categories, unsorted }
+    unknown.sort_by_cached_key(|s| s.to_lowercase());
+    unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+    View { error: None, categories, unsorted, unknown }
 }
 
-/// uid -> X-APPLE-SORT-ORDER: 1..n in display order across all categories, then unsorted.
-// shortcut: dense renumbering, an inserted todo rewrites every todo after it; switch to gapped values if lists get long
+/// Gap between the sort orders listyeet assigns, so todos added later fit in between.
+const STEP: i64 = 1024;
+
+/// uid -> X-APPLE-SORT-ORDER, ascending in display order across all categories, then unsorted.
+/// Every rewrite races with a check-off in another client, which Apple Reminders undoes on the conflict. So current values
+/// that already ascend stay (a completed todo rewrites nothing) and the others are fitted into the gaps between them (an
+/// added or moved todo rewrites only itself); all are renumbered in steps of STEP only when a gap is too narrow.
 pub fn sort_orders(view: &View) -> HashMap<String, i64> {
-    view.categories
-        .iter()
-        .flat_map(|c| &c.sections)
-        .flat_map(|s| &s.todos)
-        .chain(&view.unsorted)
-        .zip(1..)
-        .map(|(todo, n)| (todo.uid.clone(), n))
-        .collect()
+    let rows: Vec<&TodoView> =
+        view.categories.iter().flat_map(|c| &c.sections).flat_map(|s| &s.todos).chain(&view.unsorted).collect();
+    let current: Vec<Option<i64>> = rows.iter().map(|t| t.sort_order.filter(|&n| n > 0)).collect();
+    let orders = keep_ascending(&current).unwrap_or_else(|| (1..=rows.len() as i64).map(|n| n * STEP).collect());
+    rows.iter().zip(orders).map(|(t, n)| (t.uid.clone(), n)).collect()
+}
+
+/// Keeps the longest strictly ascending run of `current` values and fits the others in between, after the last one in
+/// steps of STEP; None if a gap is too narrow.
+fn keep_ascending(current: &[Option<i64>]) -> Option<Vec<i64>> {
+    // (length, predecessor) of the longest ascending run ending at each value; O(n²), lists are short
+    let mut runs: Vec<(usize, Option<usize>)> = vec![(0, None); current.len()];
+    for (i, &v) in current.iter().enumerate() {
+        let Some(v) = v else { continue };
+        let mut best = (1, None);
+        for (j, &w) in current[..i].iter().enumerate() {
+            if w.is_some_and(|w| w < v) && runs[j].0 >= best.0 {
+                best = (runs[j].0 + 1, Some(j));
+            }
+        }
+        runs[i] = best;
+    }
+    let mut kept = vec![false; current.len()];
+    let mut at = (0..current.len()).filter(|&i| runs[i].0 > 0).max_by_key(|&i| runs[i].0);
+    while let Some(i) = at {
+        kept[i] = true;
+        at = runs[i].1;
+    }
+    let mut out = Vec::with_capacity(current.len());
+    let (mut lo, mut start) = (0_i64, 0);
+    for end in (0..current.len()).filter(|&i| kept[i]).chain([current.len()]) {
+        let gap = (end - start) as i64;
+        let Some(hi) = current.get(end).copied().flatten() else {
+            for k in 1..=gap {
+                out.push(lo.checked_add(STEP.checked_mul(k)?)?);
+            }
+            break;
+        };
+        if hi - lo <= gap {
+            return None;
+        }
+        out.extend((1..=gap).map(|k| lo + (i128::from(hi - lo) * i128::from(k) / i128::from(gap + 1)) as i64));
+        out.push(hi);
+        (lo, start) = (hi, end + 1);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -354,6 +415,7 @@ mod tests {
             ]
         );
         assert_eq!(v.unsorted.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>(), ["Klopapier"]);
+        assert_eq!(v.unknown, ["Klopapier"]);
         let t = target(&r, &m, &todo("QUARK", "")).unwrap();
         assert_eq!(label(&r, t.at), "Aldi > Kühlregal");
         assert_eq!(label(&r, t.next.unwrap()), "Rewe > Molkerei");
@@ -379,6 +441,15 @@ mod tests {
         assert_eq!(with_label("Aldi > Quark", None), "");
         assert_eq!(with_label("Aldi > Quark\nweich", None), "weich");
         assert_eq!(with_label("", Some("X > Y")), "X > Y");
+    }
+
+    #[test]
+    fn unknown_lists_unmatched_products() {
+        let mut r = rules();
+        r.items.push(item(13, "Brot", "brot")); // known, but in no subcategory
+        let m = compile(&r).unwrap();
+        let list = ["2 Haferdrink?", "haferdrink", "Klopapier", "Quark?", "Brot", "?"].map(|s| todo(s, ""));
+        assert_eq!(view(&r, &m, &list).unknown, ["Haferdrink", "Klopapier"]);
     }
 
     #[test]
@@ -428,7 +499,7 @@ mod tests {
         let o = orders(&todos(""));
         assert_eq!(
             [o["Rispentomaten"], o["Strauchtomaten"], o["Bio-Gurke"], o["QUARK"], o["Klopapier"]],
-            [1, 2, 3, 4, 5]
+            [1, 2, 3, 4, 5].map(|n| n * STEP)
         );
 
         let mut list = todos("Rewe > Molkerei");
@@ -436,8 +507,30 @@ mod tests {
         let o = orders(&list);
         assert_eq!(
             [o["Cherrytomaten"], o["Rispentomaten"], o["Strauchtomaten"], o["Bio-Gurke"], o["QUARK"], o["Klopapier"]],
-            [1, 2, 3, 4, 5, 6]
+            [1, 2, 3, 4, 5, 6].map(|n| n * STEP)
         );
+    }
+
+    #[test]
+    fn sort_orders_keep_ascending_values() {
+        let r = rules();
+        let m = compile(&r).unwrap();
+        let orders = |list: &[(&str, Option<i64>)]| {
+            let todos: Vec<Todo> = list.iter().map(|&(s, n)| Todo { sort_order: n, ..todo(s, "") }).collect();
+            let o = sort_orders(&view(&r, &m, &todos));
+            list.iter().map(|(s, _)| o[*s]).collect::<Vec<_>>()
+        };
+        // a completed todo (Strauchtomaten) leaves a gap: nothing is rewritten
+        assert_eq!(orders(&[("Rispentomaten", Some(1024)), ("Bio-Gurke", Some(3072)), ("QUARK", Some(4096))]), [1024, 3072, 4096]);
+        // an added todo goes into the gap, its neighbours keep their values
+        assert_eq!(orders(&[("Rispentomaten", Some(1024)), ("Strauchtomaten", None), ("Bio-Gurke", Some(3072))]), [1024, 2048, 3072]);
+        // the one out of place is the only one rewritten
+        assert_eq!(
+            orders(&[("Rispentomaten", Some(1024)), ("Bio-Gurke", Some(2048)), ("QUARK", Some(1)), ("Klopapier", Some(4096))]),
+            [1024, 2048, 3072, 4096]
+        );
+        // no room between dense values: everything is renumbered in steps
+        assert_eq!(orders(&[("Rispentomaten", Some(1)), ("Strauchtomaten", None), ("Bio-Gurke", Some(2))]), [1024, 2048, 3072]);
     }
 
     #[test]

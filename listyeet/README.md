@@ -28,7 +28,9 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app.
 
-Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
+A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red.
+
+Open **listyeet** in the sidebar, then the gear icon (top right). The settings have three tabs: **Categories** (categories and their subcategories), **Items** and **Import / export**. Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. Add one as an item, optionally with a regex (default: its name) and a subcategory, then **Save**; the todo is sorted right away. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
 
@@ -41,7 +43,7 @@ listyeet writes the placement into the first line of each sorted todo's notes (V
 
 ### Order on the server
 
-The list on the CalDAV server is ordered like listyeet (category, subcategory and item order, then "Other") via `X-APPLE-SORT-ORDER`. In Apple Reminders, set the list to sort "Manual". Manual reordering in other clients is overwritten on the next sync.
+The list on the CalDAV server is ordered like listyeet (category, subcategory and item order, then "Other") via `X-APPLE-SORT-ORDER`. In Apple Reminders, set the list to sort "Manual". listyeet only rewrites the sort order of todos that are out of order: checking a todo off rewrites no other todo, and an added or moved todo usually only itself (rewriting a todo while Apple Reminders checks it off makes Reminders undo the check-off). Manual reordering in other clients is overwritten on the next sync.
 
 ### Import / export
 
