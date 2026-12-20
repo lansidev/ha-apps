@@ -65,6 +65,7 @@ const T = {
     back: 'Back',
     save: 'Save',
     move_to: 'Move to {name}',
+    confirm: 'Still needed: remove "?"',
     other: 'Other',
     no_categories: 'No categories yet – add them via the gear icon',
     empty: 'Nothing on the list',
@@ -114,6 +115,7 @@ const T = {
     back: 'Zurück',
     save: 'Speichern',
     move_to: 'Verschieben nach {name}',
+    confirm: 'Wird gebraucht: „?“ entfernen',
     other: 'Sonstiges',
     no_categories: 'Noch keine Kategorien – über das Zahnrad anlegen',
     empty: 'Nichts auf der Liste',
@@ -158,7 +160,7 @@ const T = {
 };
 console.assert(Object.keys(T.en).sort().join() === Object.keys(T.de).sort().join(), 'i18n keys differ');
 
-// Material Design Icons (mdi:menu, mdi:cog, mdi:eye, mdi:eye-off, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline, mdi:drag)
+// Material Design Icons (mdi:menu, mdi:cog, mdi:eye, mdi:eye-off, mdi:arrow-right, mdi:arrow-left, mdi:chevron-right, mdi:chevron-down, mdi:clipboard-outline, mdi:drag, mdi:check)
 const ICONS = {
   menu: 'M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z',
   cog: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
@@ -170,6 +172,7 @@ const ICONS = {
   collapse: 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
   clipboard: 'M19,3H14.82C14.4,1.84 13.3,1 12,1C10.7,1 9.6,1.84 9.18,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,3A1,1 0 0,1 13,4A1,1 0 0,1 12,5A1,1 0 0,1 11,4A1,1 0 0,1 12,3M7,7H17V5H19V19H5V5H7V7Z',
   drag: 'M7,19V17H9V19H7M11,19V17H13V19H11M15,19V17H17V19H15M7,15V13H9V15H7M11,15V13H13V15H11M15,15V13H17V15H15M7,11V9H9V11H7M11,11V9H13V11H11M15,11V9H17V11H15M7,7V5H9V7H7M11,7V5H13V7H11M15,7V5H17V7H15Z',
+  check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
 };
 
 const head = document.getElementById('head');
@@ -356,6 +359,7 @@ function todoRow(todo) {
   // shortcut: a completed todo cannot be unchecked here (reopen it in another app), add a reopen action if that is missed
   const box = el('input', { type: 'checkbox', checked: todo.done, disabled: todo.done, onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
   const row = el('div', { className: todo.done ? 'row done' : 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
+  if (!todo.done && todo.summary.includes('?')) row.append(iconButton('check', t('confirm'), () => act('api/confirm', { uid: todo.uid })));
   if (todo.next_category != null) {
     const next = view.categories.find(c => c.id === todo.next_category);
     row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', { uid: todo.uid })));

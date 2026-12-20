@@ -73,6 +73,11 @@ pub fn product(summary: &str) -> String {
     words(parse(&summary.replace('?', " ")).text)
 }
 
+/// Title without "?", whitespace collapsed ("Brot? Vollkorn" -> "Brot Vollkorn").
+pub fn confirmed(summary: &str) -> String {
+    words(&summary.replace('?', " "))
+}
+
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -149,5 +154,14 @@ mod tests {
         check(&["200g Mandeln", "2 Mandeln"], &[]);
         check(&["Klopapier"], &[]);
         check(&["", " "], &[]);
+    }
+
+    #[test]
+    fn confirmed_removes_question_marks() {
+        assert_eq!(confirmed("Hafermilch?"), "Hafermilch");
+        assert_eq!(confirmed("3 Tomaten ?"), "3 Tomaten");
+        assert_eq!(confirmed("Brot? Vollkorn"), "Brot Vollkorn");
+        assert_eq!(confirmed("??Eier"), "Eier");
+        assert_eq!(confirmed(" ? "), "");
     }
 }
