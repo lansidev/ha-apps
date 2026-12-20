@@ -65,6 +65,6 @@ Open todos naming the same thing are merged on the server: one of them gets the 
 
 ## Updating
 
-Bump `version` in `config.yaml`, push, then Add-on Store → ⋮ → "Check for updates" → Update.
+Every change on `main` raises `version` in `config.yaml` (GitHub workflow `bump-version`). Then Add-on Store → ⋮ → "Check for updates" → Update.
 
 Rules from 0.1.0 (categories holding subcategories with regexes directly) are converted on start: those subcategories become items, and each category gets one subcategory named like the category, holding them in the previous order. Rename it and split it in the settings.
