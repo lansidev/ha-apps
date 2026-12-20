@@ -102,8 +102,14 @@ const T = {
     err_caldav_http: 'CalDAV server answered HTTP {status}',
     err_caldav_network: 'CalDAV server unreachable: {detail}',
     err_caldav_xml: 'Invalid CalDAV response: {detail}',
+    merging: 'Merging',
+    units_hint: 'Todos naming the same thing with the same kind of unit are merged into one with the summed amount: "1 Glas Kirschen" + "2 Gläser Kirschen" → "3 Gläser Kirschen". Each unit below is its own kind; g, kg, ml, l, x and Stk. always apply. Case-insensitive.',
+    singular: 'Singular',
+    plural: 'Plural (optional)',
+    new_unit: 'New unit (singular)',
+    err_unit_empty: 'Unit: singular must not be empty',
     json: 'Import / export',
-    json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories and items and saves immediately.',
+    json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories, items and units and saves immediately.',
     import: 'Import',
   },
   de: {
@@ -151,8 +157,14 @@ const T = {
     err_caldav_http: 'CalDAV-Server antwortete mit HTTP {status}',
     err_caldav_network: 'CalDAV-Server nicht erreichbar: {detail}',
     err_caldav_xml: 'Ungültige CalDAV-Antwort: {detail}',
+    merging: 'Zusammenführen',
+    units_hint: 'Einträge mit derselben Sache und derselben Art von Einheit werden zu einem mit der Summe zusammengeführt: „1 Glas Kirschen“ + „2 Gläser Kirschen“ → „3 Gläser Kirschen“. Jede Einheit hier ist eine eigene Art; g, kg, ml, l, x und Stk. gelten immer. Groß-/Kleinschreibung egal.',
+    singular: 'Einzahl',
+    plural: 'Mehrzahl (optional)',
+    new_unit: 'Neue Einheit (Einzahl)',
+    err_unit_empty: 'Einheit: Einzahl darf nicht leer sein',
     json: 'Import / Export',
-    json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien und Elemente und speichert sofort.',
+    json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien, Elemente und Einheiten und speichert sofort.',
     import: 'Importieren',
   },
 };
@@ -456,7 +468,7 @@ function adder(placeholder, onName) {
 
 function renderSettings() {
   showBanner(settingsError);
-  const tabs = ['categories', 'items', 'json'].map(key => el('button', {
+  const tabs = ['categories', 'items', 'merging', 'json'].map(key => el('button', {
     type: 'button', className: 'tab' + (key === settingsTab ? ' active' : ''), textContent: t(key),
     onclick: () => { settingsTab = key; render(); },
   }));
@@ -465,7 +477,7 @@ function renderSettings() {
     el('h1', { textContent: t('settings') }),
     el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: () => save(draft) }),
     el('nav', { className: 'tabs wide' }, ...tabs));
-  main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, json: jsonTab }[settingsTab]());
+  main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, merging: mergingTab, json: jsonTab }[settingsTab]());
 }
 
 /// Chevron button expanding or collapsing a draft category or subcategory.
@@ -563,6 +575,18 @@ function itemsTab() {
     el('p', { className: 'hint', textContent: t('priority_hint') }),
     ...itemCards,
     el('div', { className: 'line' }, newName, newRegex, el('button', { type: 'button', textContent: t('add'), onclick: () => { if (addItem(newName.value, newRegex.value, [])) render(); } })),
+  ];
+}
+
+/// Units for merging, each [singular, plural]; the server drops an empty plural.
+function mergingTab() {
+  return [
+    el('p', { className: 'hint', textContent: t('units_hint') }),
+    ...draft.units.map((u, i) => {
+      u[1] ??= '';
+      return el('div', { className: 'card line' }, textInput(u, 0, t('singular')), textInput(u, 1, t('plural')), removeButton(draft.units, i));
+    }),
+    adder(t('new_unit'), name => draft.units.push([name, ''])),
   ];
 }
 
