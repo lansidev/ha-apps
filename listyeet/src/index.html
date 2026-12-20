@@ -451,7 +451,7 @@ function dragGrip(list, i) {
 function adder(placeholder, onName) {
   const input = el('input', { placeholder, ariaLabel: placeholder });
   const add = () => { const name = input.value.trim(); if (name) { onName(name); render(); } };
-  return el('div', { className: 'line' }, input, el('button', { type: 'button', textContent: t('add'), onclick: add }));
+  return el('div', { className: 'line' }, input, iconButton('+', t('add'), add));
 }
 
 function renderSettings() {
