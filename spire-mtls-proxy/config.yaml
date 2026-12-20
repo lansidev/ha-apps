@@ -1,5 +1,5 @@
 name: SPIRE mTLS Proxy
-version: "1.2.0"
+version: "1.2.1"
 slug: spire_mtls_proxy
 description: >-
   spire-agent (x509pop) + ghostunnel server: SPIFFE mTLS endpoint in front of
