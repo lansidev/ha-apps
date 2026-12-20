@@ -139,6 +139,7 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Put, "/api/rules") => put_rules(app, req),
         (Method::Post, "/api/move") => item_action(app, req, Action::Move, with_done),
         (Method::Post, "/api/complete") => item_action(app, req, Action::Complete, with_done),
+        (Method::Post, "/api/confirm") => item_action(app, req, Action::Confirm, with_done),
         (Method::Post, "/api/add") => add(app, req, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
@@ -219,6 +220,8 @@ fn add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> 
 enum Action {
     Move,
     Complete,
+    /// Removes the "?" from the title.
+    Confirm,
 }
 
 fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) -> Result<Reply, Failure> {
@@ -236,6 +239,13 @@ fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) ->
                 };
                 let label = rules::label(&state.rules, next);
                 ical::update(&todo.ics, None, &rules::with_label(&todo.description, Some(&label)), None, &stamp)
+            }
+            Action::Confirm => {
+                let summary = amount::confirmed(&todo.summary);
+                if summary.is_empty() {
+                    return Err((400, Problem::new("name_empty", [])));
+                }
+                ical::update(&todo.ics, Some(&summary), &todo.description, None, &stamp)
             }
         };
         (todo.href.clone(), todo.etag.clone(), ics)

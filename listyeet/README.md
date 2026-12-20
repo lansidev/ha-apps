@@ -28,7 +28,7 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app.
 
-A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red.
+A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red. The check mark at the right of its row (left of the arrow) removes every `?` from the title: it is needed after all.
 
 The eye icon left of the gear also shows the completed todos, greyed out and struck through after the open ones of their subcategory; they cannot be unchecked here. The crossed-out eye hides them again. listyeet always starts with them hidden.
 
