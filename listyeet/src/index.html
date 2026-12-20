@@ -80,8 +80,6 @@ const T = {
     add: 'Add',
     name: 'Name',
     regex: 'Regex',
-    up: 'Move up',
-    down: 'Move down',
     reorder: 'Drag to reorder',
     remove: 'Remove',
     expand: 'Expand',
@@ -131,8 +129,6 @@ const T = {
     add: 'Hinzufügen',
     name: 'Name',
     regex: 'Regex',
-    up: 'Nach oben',
-    down: 'Nach unten',
     reorder: 'Zum Sortieren ziehen',
     remove: 'Entfernen',
     expand: 'Aufklappen',
@@ -410,20 +406,10 @@ function removeButton(list, i, onRemove) {
   return iconButton('✕', t('remove'), () => { const [x] = list.splice(i, 1); if (onRemove) onRemove(x); render(); });
 }
 
-/// ↑ ↓ ✕ for entry i of list; onRemove gets the removed entry.
-function moveButtons(list, i, onRemove) {
-  const swap = j => { [list[i], list[j]] = [list[j], list[i]]; render(); };
-  return [
-    iconButton('↑', t('up'), i > 0 ? () => swap(i - 1) : null),
-    iconButton('↓', t('down'), i < list.length - 1 ? () => swap(i + 1) : null),
-    removeButton(list, i, onRemove),
-  ];
-}
-
-/// Grip and ✕ for entry i of list. Dragging the grip moves the entry's block (closest .card/.subcard) among its siblings
-/// of the same class, which map 1:1 to list; ↑/↓ move it while the grip has the keyboard focus.
-function dragButtons(list, i) {
-  let block = null, cls, startY, startTop;
+/// Drag grip for entry i of list. Dragging it moves the entry's block (closest .drag) among its .drag siblings, which
+/// map 1:1 to list; ↑/↓ move it while the grip has the keyboard focus.
+function dragGrip(list, i) {
+  let block = null, startY, startTop;
   const middle = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; };
   const grip = el('button', {
     type: 'button', className: 'icon grip', ariaLabel: t('reorder'), title: t('reorder'),
@@ -437,8 +423,7 @@ function dragButtons(list, i) {
     onpointerdown: e => {
       e.preventDefault(); // no text selection while dragging with the mouse
       grip.setPointerCapture(e.pointerId);
-      block = grip.closest('.card, .subcard');
-      cls = block.classList[0];
+      block = grip.closest('.drag');
       startY = e.pageY;
       startTop = block.offsetTop;
       block.classList.add('dragging');
@@ -448,18 +433,18 @@ function dragButtons(list, i) {
       if (!block) return;
       // Siblings whose middle the pointer passed swap places with the block. Only siblings move in the DOM:
       // moving the block would drop the grip's pointer capture.
-      for (let s; (s = block.nextElementSibling)?.classList.contains(cls) && e.clientY > middle(s);) block.before(s);
-      for (let s; (s = block.previousElementSibling)?.classList.contains(cls) && e.clientY < middle(s);) block.after(s);
+      for (let s; (s = block.nextElementSibling)?.classList.contains('drag') && e.clientY > middle(s);) block.before(s);
+      for (let s; (s = block.previousElementSibling)?.classList.contains('drag') && e.clientY < middle(s);) block.after(s);
       block.style.transform = `translateY(${e.pageY - startY - (block.offsetTop - startTop)}px)`; // follows the pointer
     },
     // Follows pointerup, pointercancel and any other end of the capture: keeps the order as shown.
     onlostpointercapture: () => {
-      const to = [...block.parentElement.children].filter(x => x.classList.contains(cls)).indexOf(block);
+      const to = [...block.parentElement.children].filter(x => x.classList.contains('drag')).indexOf(block);
       list.splice(to, 0, ...list.splice(i, 1));
       render();
     },
   }, icon('drag'));
-  return [grip, removeButton(list, i)];
+  return grip;
 }
 
 /// Text input + Add button; passes the trimmed, non-empty name to onName, then re-renders.
@@ -499,8 +484,8 @@ function categoriesTab() {
   const itemName = id => (draft.items.find(it => it.id === id) || { name: String(id) }).name;
   // Picking an item that another subcategory of the same category holds moves it here.
   const subcategoryBlock = (c, s, j) => {
-    const nameLine = el('div', { className: 'line' }, toggleButton(s), textInput(s, 'name', t('name')), ...dragButtons(c.subcategories, j));
-    if (!expanded.has(s)) return el('div', { className: 'subcard' }, nameLine);
+    const nameLine = el('div', { className: 'line' }, dragGrip(c.subcategories, j), toggleButton(s), textInput(s, 'name', t('name')), removeButton(c.subcategories, j));
+    if (!expanded.has(s)) return el('div', { className: 'subcard drag' }, nameLine);
     const options = draft.items.filter(it => !s.items.includes(it.id)).map(it => {
       const owner = c.subcategories.find(o => o.items.includes(it.id));
       return el('option', { value: String(it.id), textContent: owner ? `${it.name} (${owner.name})` : it.name });
@@ -511,12 +496,12 @@ function categoriesTab() {
       s.items.push(id);
       render();
     } }, el('option', { value: '', textContent: t('add_item') }), ...options);
-    return el('div', { className: 'subcard' }, nameLine,
-      ...s.items.map((id, k) => el('div', { className: 'line sub' }, el('span', { textContent: itemName(id) }), ...moveButtons(s.items, k))),
+    return el('div', { className: 'subcard drag' }, nameLine,
+      ...s.items.map((id, k) => el('div', { className: 'line sub drag' }, dragGrip(s.items, k), el('span', { textContent: itemName(id) }), removeButton(s.items, k))),
       options.length ? select : null);
   };
-  const categoryCard = (c, i) => el('div', { className: 'card' },
-    el('div', { className: 'line' }, toggleButton(c), textInput(c, 'name', t('name')), ...dragButtons(draft.categories, i)),
+  const categoryCard = (c, i) => el('div', { className: 'card drag' },
+    el('div', { className: 'line' }, dragGrip(draft.categories, i), toggleButton(c), textInput(c, 'name', t('name')), removeButton(draft.categories, i)),
     ...(expanded.has(c) ? [
       ...c.subcategories.map((s, j) => subcategoryBlock(c, s, j)),
       adder(t('new_subcategory'), name => {
@@ -536,9 +521,9 @@ function categoriesTab() {
 }
 
 function itemsTab() {
-  const itemCards = draft.items.map((it, i) => el('div', { className: 'card line' },
-    textInput(it, 'name', t('name')), textInput(it, 'regex', t('regex')),
-    ...moveButtons(draft.items, i, removed => {
+  const itemCards = draft.items.map((it, i) => el('div', { className: 'card line drag' },
+    dragGrip(draft.items, i), textInput(it, 'name', t('name')), textInput(it, 'regex', t('regex')),
+    removeButton(draft.items, i, removed => {
       for (const c of draft.categories) for (const s of c.subcategories) s.items = s.items.filter(id => id !== removed.id);
     })));
   const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
