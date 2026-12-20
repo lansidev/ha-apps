@@ -9,11 +9,24 @@ use crate::Problem;
 use crate::amount;
 use crate::caldav::Todo;
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Rules {
     pub categories: Vec<Category>,
     /// List order = match priority.
     pub items: Vec<Item>,
+    /// Units for merging amounts besides the built-in ones: `[singular, plural]`, plural optional.
+    #[serde(default = "default_units")]
+    pub units: Vec<Vec<String>>,
+}
+
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules { categories: Vec::new(), items: Vec::new(), units: default_units() }
+    }
+}
+
+fn default_units() -> Vec<Vec<String>> {
+    vec![vec!["Glas".into(), "Gläser".into()], vec!["Pck".into()]]
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -52,7 +65,12 @@ struct LegacyCategory {
     subcategories: Vec<u32>,
 }
 
-pub type Matcher = Vec<(u32, Regex)>;
+#[derive(Clone, Debug)]
+pub struct Matcher {
+    /// Item regexes in priority order.
+    items: Vec<(u32, Regex)>,
+    pub amount: amount::Units,
+}
 
 /// Indices into `Rules::categories` and that category's `subcategories`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -120,12 +138,15 @@ pub fn load(bytes: &[u8]) -> serde_json::Result<Rules> {
                 name: c.name,
             })
             .collect();
-        Ok(Rules { categories, items: legacy.subcategories })
+        Ok(Rules { categories, items: legacy.subcategories, ..Rules::default() })
     })
 }
 
-/// Validates the rules (names already trimmed) and compiles the regexes in priority order.
+/// Validates the rules (names and units already trimmed) and compiles the regexes in priority order.
 pub fn compile(rules: &Rules) -> Result<Matcher, Problem> {
+    if rules.units.iter().any(|u| u.is_empty() || u.iter().any(String::is_empty)) {
+        return Err(Problem::new("unit_empty", []));
+    }
     let mut item_ids = HashSet::new();
     let mut matcher = Vec::with_capacity(rules.items.len());
     for item in &rules.items {
@@ -175,12 +196,12 @@ pub fn compile(rules: &Rules) -> Result<Matcher, Problem> {
             }
         }
     }
-    Ok(matcher)
+    Ok(Matcher { items: matcher, amount: amount::Units::new(&rules.units) })
 }
 
 /// First matching item in priority order.
 pub fn item_of(m: &Matcher, summary: &str) -> Option<u32> {
-    m.iter().find(|(_, re)| re.is_match(summary)).map(|(id, _)| *id)
+    m.items.iter().find(|(_, re)| re.is_match(summary)).map(|(id, _)| *id)
 }
 
 /// Current place from the notes label (fallback: first category carrying the item) and the next one in rotation.
@@ -261,7 +282,7 @@ pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a 
             None => {
                 // unsorted because no item matches, not because its item is in no category
                 if !todo.done && item_of(m, &todo.summary).is_none() {
-                    let name = amount::product(&todo.summary);
+                    let name = m.amount.product(&todo.summary);
                     if !name.is_empty() {
                         unknown.push(name);
                     }
@@ -358,6 +379,7 @@ mod tests {
                 cat(3, "Rewe", vec![sub("Molkerei", &[11])]),
             ],
             items: vec![item(10, "Tomaten", "tomate"), item(11, "Quark", "quark"), item(12, "Gurken", "gurke")],
+            ..Rules::default()
         }
     }
 
@@ -473,7 +495,7 @@ mod tests {
 
     #[test]
     fn first_matching_item_wins() {
-        let r = Rules { categories: vec![], items: vec![item(1, "Dosentomaten", "dose"), item(2, "Tomaten", "tomate")] };
+        let r = Rules { items: vec![item(1, "Dosentomaten", "dose"), item(2, "Tomaten", "tomate")], ..Rules::default() };
         assert_eq!(item_of(&compile(&r).unwrap(), "Dosentomaten"), Some(1));
     }
 
@@ -505,6 +527,12 @@ mod tests {
         let mut r = rules();
         r.categories[1].name = "A > B".into();
         assert_eq!(compile(&r).unwrap_err().code, "category_name_separator");
+
+        let mut r = rules();
+        r.units.push(vec!["Dose".into(), String::new()]);
+        assert_eq!(compile(&r).unwrap_err().code, "unit_empty");
+        r.units = vec![vec![]];
+        assert_eq!(compile(&r).unwrap_err().code, "unit_empty");
     }
 
     #[test]
@@ -563,7 +591,13 @@ mod tests {
         ]);
         assert_eq!(r.categories[0].subcategories, [sub("Aldi", &[2, 1])]);
         assert!(r.categories[1].subcategories.is_empty());
+        assert_eq!(r.units, default_units());
         compile(&r).unwrap();
+
+        // rules saved before configurable units get the default ones
+        assert_eq!(load(br#"{"categories":[],"items":[]}"#).unwrap().units, [vec!["Glas", "Gläser"], vec!["Pck"]]);
+        let r = load(br#"{"categories":[],"items":[],"units":[["Dose","Dosen"]]}"#).unwrap();
+        assert_eq!(compile(&r).unwrap().amount.product("2 Dosen Mais"), "Mais");
 
         let current = serde_json::to_vec(&rules()).unwrap();
         assert_eq!(load(&current).unwrap().categories[0].subcategories, rules().categories[0].subcategories);

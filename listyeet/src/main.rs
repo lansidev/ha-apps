@@ -178,6 +178,13 @@ fn put_rules(app: &App, req: &mut Request) -> Result<Reply, Failure> {
     for item in &mut rules.items {
         item.name = item.name.trim().to_string();
     }
+    for u in &mut rules.units {
+        u.iter_mut().for_each(|s| *s = s.trim().to_string());
+        // an empty plural (the UI's blank field) means none
+        if u.len() == 2 && u[1].is_empty() {
+            u.pop();
+        }
+    }
     let matcher = rules::compile(&rules).map_err(|p| (400, p))?;
     save(&rules).map_err(|e| (500, Problem::new("save_failed", [("detail", e.to_string())])))?;
     let mut state = app.state.lock().unwrap();
@@ -344,7 +351,8 @@ fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem
 /// Sums the amounts of todos naming the same thing into the first one and deletes the others; true if anything was written.
 fn merge(app: &App, items: &[Todo], absorbed: &mut HashSet<String>, stamp: &str, problem: &mut Option<Problem>) -> bool {
     let mut wrote = false;
-    for m in amount::merges(&items.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>()) {
+    let units = app.state.lock().unwrap().matcher.amount.clone();
+    for m in units.merges(&items.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>()) {
         let keep = &items[m.keep];
         let mut notes = keep.description.clone();
         for t in m.absorb.iter().map(|&i| &items[i]) {
