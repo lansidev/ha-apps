@@ -34,7 +34,7 @@ The eye icon left of the gear also shows the completed todos, greyed out and str
 
 Swiping left over the list goes to the next tab, swiping right to the previous one; in the settings too.
 
-Open **listyeet** in the sidebar, then the gear icon (top right). The settings have four tabs: **Categories** (categories and their subcategories), **Items**, **Merging** (units, see [Merging amounts](#merging-amounts)) and **Import / export**. Categories, subcategories and items (in a subcategory and in the **Items** tab) are reordered by dragging their grip (the dotted handle at the left of the row; ↑/↓ while it has the keyboard focus). Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. `+` adds one as an item, optionally with a regex (default: its name) and the subcategories it is available in (one per category), then **Save**; the todo is sorted right away. `✕` hides a suggestion until the settings are opened again. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
+Open **listyeet** in the sidebar, then the gear icon (top right). The settings have four tabs: **Categories** (categories and their subcategories), **Items**, **Amounts** (units, see [Merging amounts](#merging-amounts)) and **Import / export**. Categories, subcategories and items (in a subcategory and in the **Items** tab) are reordered by dragging their grip (the dotted handle at the left of the row; ↑/↓ while it has the keyboard focus). Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. `+` adds one as an item, optionally with a regex (default: its name) and the subcategories it is available in (one per category), then **Save**; the todo is sorted right away. `✕` hides a suggestion until the settings are opened again. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
 
 ### Notes label
 
@@ -55,7 +55,7 @@ The settings tab **Import / export** shows the rules as JSON (the content of `/d
 
 ### Merging amounts
 
-Open todos naming the same thing are merged on the server: one of them gets the summed amount, the others are deleted and their extra note lines are kept in the remaining todo. "Same thing" means the same text after the amount (case-insensitive) and the same kind of unit: pieces (`5 Milch`, `2x Brot`; no amount counts as 1), mass (`g`, `kg`), volume (`ml`, `l`) or one of the units in the settings tab **Merging**.
+Open todos naming the same thing are merged on the server: one of them gets the summed amount, the others are deleted and their extra note lines are kept in the remaining todo. "Same thing" means the same text after the amount (case-insensitive) and the same kind of unit: pieces (`5 Milch`, `2x Brot`; no amount counts as 1), mass (`g`, `kg`), volume (`ml`, `l`) or one of the units in the settings tab **Amounts**.
 
 Each unit there is its own kind with a singular and an optional plural, e.g. `Glas`/`Gläser` and `Pck` (the defaults). They match case-insensitively after the number, with or without a space and with an optional `.` (`2Gläser`, `1 pck.`). The merged title uses the singular for exactly 1, otherwise the plural. Suggestions drop the unit too (`2 Gläser Sauerkirschen` → `Sauerkirschen`).
 
