@@ -1,0 +1,35 @@
+# Bumps the patch version of every app changed on main since its last version change, so PRs never touch `version`
+# and parallel PRs do not conflict on it. An app whose PR set `version` itself (minor bump) is left alone.
+name: bump-version
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+# One run at a time. A run skipped while another waits does no harm: every run catches up on all apps.
+concurrency: bump-version
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # the latest main, with the bumps of earlier runs
+          fetch-depth: 0
+      - name: Bump versions
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+          for cfg in */config.yaml; do
+            app=${cfg%/config.yaml}
+            # last commit on main that changed the version; a merged PR counts as one change
+            last=$(git log --first-parent -1 --format=%H -G '^version:' -- "$cfg")
+            git diff --quiet "$last" HEAD -- "$app" ':(exclude)*.md' && continue
+            old=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$cfg")
+            [[ $old =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=$cfg::unexpected version '$old'"; exit 1; }
+            new=${old%.*}.$((${old##*.} + 1))
+            sed -i "s/^version: \".*\"$/version: \"$new\"/" "$cfg"
+            git commit -qm "chore($app): version $new" -- "$cfg"
+            echo "$app: $old -> $new"
+          done
+          git push origin HEAD:main

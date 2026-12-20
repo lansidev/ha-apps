@@ -9,4 +9,4 @@ Home Assistant app repository. In Home Assistant: Settings → Apps → App Stor
 | [`spire-mtls-proxy`](spire-mtls-proxy/) | spire-agent (x509pop) + ghostunnel: SPIFFE mTLS endpoint in front of Home Assistant Core |
 
 The Supervisor builds the apps on the device. An update only shows up when `version` in the app's `config.yaml`
-changes.
+changes; the workflow `bump-version` raises it after every change on `main`.

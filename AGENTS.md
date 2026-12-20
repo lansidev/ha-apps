@@ -18,18 +18,17 @@ Everything in this repository is written in English: README.md, AGENTS.md, code 
 
 ## Release
 
-HA only offers an update when `version` in `<app>/config.yaml` changes. Every change meant for the device bumps the version in the same commit.
+HA only offers an update when `version` in `<app>/config.yaml` changes. The workflow `.github/workflows/bump-version.yml` bumps it: after every push to `main`, each app with changes (other than `*.md`) since its last version change gets the next patch version in its own commit (`chore(<app>): version X.Y.Z`). PRs do not touch `version`, so parallel PRs do not conflict on it.
 
-- So far: patch for every change (including `feat`), minor for bigger new features (e.g. 0.2.0 subcategories, 0.3.0 import/export and merging).
-- **listyeet**: the version is in three places; bump all of them to the same value: `listyeet/config.yaml`, `listyeet/Cargo.toml` and the `name = "listyeet"` entry in `listyeet/Cargo.lock`. The `Dockerfile` builds with `--locked`, so a stale `Cargo.lock` breaks the build on the device. `cargo test --locked` checks this locally.
+- Minor bump for bigger new features (e.g. 0.2.0 subcategories, 0.3.0 import/export and merging): set `version` in `<app>/config.yaml` in the PR itself; the workflow then leaves that app alone.
+- **listyeet**: `Cargo.toml` has no `version` (Cargo uses 0.0.0), the app version lives only in `config.yaml`. The `Dockerfile` builds with `--locked`, so a stale `Cargo.lock` breaks the build on the device. `cargo test --locked` checks this locally.
 - User-visible behavior goes into the app's `README.md`.
-- Commit: Conventional Commits with the app as scope, bullet points in the body, the last bullet is the version:
+- Commit: Conventional Commits with the app as scope, bullet points in the body:
 
   ```
   feat(listyeet): input bar for new todos
 
   - …
-  - Version 0.3.6
   ```
 
-- After the PR is merged: in HA, App Store → ⋮ → Check for updates → Update. The build on the device takes a few minutes.
+- After the PR is merged, the workflow's bump commit lands on `main` a few seconds later. Then in HA: App Store → ⋮ → Check for updates → Update. The build on the device takes a few minutes.
