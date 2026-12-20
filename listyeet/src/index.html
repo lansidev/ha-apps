@@ -486,7 +486,8 @@ function categoriesTab() {
   const subcategoryBlock = (c, s, j) => {
     const nameLine = el('div', { className: 'line' }, dragGrip(c.subcategories, j), toggleButton(s), textInput(s, 'name', t('name')), removeButton(c.subcategories, j));
     if (!expanded.has(s)) return el('div', { className: 'subcard drag' }, nameLine);
-    const options = draft.items.filter(it => !s.items.includes(it.id)).map(it => {
+    // filter() copies, so sorting never touches draft.items (its order is the match priority).
+    const options = draft.items.filter(it => !s.items.includes(it.id)).sort((a, b) => a.name.localeCompare(b.name, lang, { sensitivity: 'base' })).map(it => {
       const owner = c.subcategories.find(o => o.items.includes(it.id));
       return el('option', { value: String(it.id), textContent: owner ? `${it.name} (${owner.name})` : it.name });
     });
