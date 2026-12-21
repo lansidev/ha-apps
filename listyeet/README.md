@@ -26,7 +26,7 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 ## Usage
 
-The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app.
+The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app. If it ends up on another category than the tab on screen (its rules point there, or it was merged into a todo there), a toast above the input bar says where, e.g. `Zusammengefasst mit „2 Äpfel“ auf Rewe`; tapping it opens that tab.
 
 A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red. The check mark at the right of its row (left of the arrow) removes every `?` from the title: it is needed after all.
 
