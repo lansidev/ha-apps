@@ -57,6 +57,15 @@ pub fn complete(ics: &str, stamp: &str) -> String {
     )
 }
 
+/// Undoes `complete` (and CANCELLED): the VTODO is open again.
+pub fn reopen(ics: &str, stamp: &str) -> String {
+    replace_props(
+        ics,
+        &["STATUS", "COMPLETED", "PERCENT-COMPLETE", "DTSTAMP", "LAST-MODIFIED"],
+        &["STATUS:NEEDS-ACTION".to_string(), format!("DTSTAMP:{stamp}"), format!("LAST-MODIFIED:{stamp}")],
+    )
+}
+
 /// `None` summary keeps SUMMARY; `""` description removes DESCRIPTION; `None` sort order keeps X-APPLE-SORT-ORDER.
 pub fn update(ics: &str, summary: Option<&str>, description: &str, sort_order: Option<i64>, stamp: &str) -> String {
     let mut remove = vec!["DESCRIPTION", "DTSTAMP", "LAST-MODIFIED"];
@@ -264,6 +273,15 @@ mod tests {
         assert!(out.contains("X-FOO:abc\r\n def\r\n"));
         assert!(out.contains(VALARM));
         assert!(parse(&out).unwrap().done);
+
+        let open = reopen(&out, S);
+        assert!(!parse(&open).unwrap().done);
+        assert_eq!(open.matches("STATUS:").count(), 1);
+        assert!(open.contains("STATUS:NEEDS-ACTION\r\n"));
+        assert!(!open.contains("COMPLETE"));
+        assert!(open.contains("X-FOO:abc\r\n def\r\n"));
+        assert!(open.contains(VALARM));
+        assert!(!parse(&reopen(&vtodo("STATUS:CANCELLED\r\n"), S)).unwrap().done);
     }
 
     #[test]

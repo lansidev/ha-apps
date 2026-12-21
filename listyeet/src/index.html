@@ -368,8 +368,7 @@ function centerActiveTab() {
 }
 
 function todoRow(todo) {
-  // shortcut: a completed todo cannot be unchecked here (reopen it in another app), add a reopen action if that is missed
-  const box = el('input', { type: 'checkbox', checked: todo.done, disabled: todo.done, onchange: () => { box.disabled = true; act('api/complete', { uid: todo.uid }); } });
+  const box = el('input', { type: 'checkbox', checked: todo.done, onchange: () => { box.disabled = true; act(todo.done ? 'api/reopen' : 'api/complete', { uid: todo.uid }); } });
   const row = el('div', { className: todo.done ? 'row done' : 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
   if (!todo.done && todo.summary.includes('?')) row.append(iconButton('check', t('confirm'), () => act('api/confirm', { uid: todo.uid })));
   if (todo.next_category != null) {
