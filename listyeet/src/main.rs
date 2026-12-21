@@ -3,7 +3,7 @@ mod caldav;
 mod ical;
 mod rules;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{ErrorKind, Read};
@@ -211,6 +211,7 @@ struct AddBody {
 }
 
 /// Creates an open todo; the sync right after merges, labels and sorts it like any other.
+/// The reply's view names in `added` the todo it ended up as, so the UI can say where that is.
 fn add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> {
     let AddBody { summary } = body(req)?;
     let summary = summary.trim();
@@ -221,8 +222,24 @@ fn add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> 
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let uid = format!("listyeet-{nanos:x}");
     app.client.create(&uid, &ical::new_todo(&uid, summary, &now_stamp())).map_err(|p| (502, p))?;
-    sync(app);
-    Ok(json(200, &current_view(app, with_done)))
+    let merged = sync(app);
+    let mut view = current_view(app, with_done);
+    let into = merged_into(&merged, &uid);
+    view.added = Some(rules::Added { merged: into != uid, uid: into });
+    Ok(json(200, &view))
+}
+
+/// Follows absorbed -> survivor links to the todo `uid` now lives in (itself if it was not merged).
+fn merged_into(merged: &HashMap<String, String>, uid: &str) -> String {
+    let mut at = uid;
+    // bounded: a merge never absorbs its own survivor, but a cycle must not hang a request
+    for _ in 0..merged.len() {
+        match merged.get(at) {
+            Some(next) => at = next,
+            None => break,
+        }
+    }
+    at.to_string()
 }
 
 enum Action {
@@ -275,9 +292,11 @@ fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) ->
 }
 
 /// Fetches the list, merges todos naming the same thing, rewrites labels and sort order where they differ, stores the result.
-fn sync(app: &App) {
+/// Returns the merges it did: absorbed uid -> survivor uid.
+fn sync(app: &App) -> HashMap<String, String> {
     let mut absorbed = app.sync_lock.lock().unwrap();
-    let result = fetch_and_fix(app, &mut absorbed);
+    let mut merged = HashMap::new();
+    let result = fetch_and_fix(app, &mut absorbed, &mut merged);
     let mut state = app.state.lock().unwrap();
     let problem = match result {
         Ok(((items, done), put_problem)) => {
@@ -293,17 +312,22 @@ fn sync(app: &App) {
         _ => {}
     }
     state.error = problem;
+    merged
 }
 
 /// (open todos, completed todos)
 type Todos = (Vec<Todo>, Vec<Todo>);
 
 /// Ok((todos, last write problem)); Err on fetch failure. Completed todos are never rewritten.
-fn fetch_and_fix(app: &App, absorbed: &mut HashSet<String>) -> Result<(Todos, Option<Problem>), Problem> {
+fn fetch_and_fix(
+    app: &App,
+    absorbed: &mut HashSet<String>,
+    merged: &mut HashMap<String, String>,
+) -> Result<(Todos, Option<Problem>), Problem> {
     let mut problem = None;
     let stamp = now_stamp();
     let (mut items, mut done) = fetch(app, absorbed, &mut problem)?;
-    if merge(app, &items, absorbed, &stamp, &mut problem) {
+    if merge(app, &items, absorbed, merged, &stamp, &mut problem) {
         (items, done) = fetch(app, absorbed, &mut problem)?;
     }
     let (rules, matcher) = {
@@ -353,7 +377,15 @@ fn fetch(app: &App, absorbed: &mut HashSet<String>, problem: &mut Option<Problem
 }
 
 /// Sums the amounts of todos naming the same thing into the first one and deletes the others; true if anything was written.
-fn merge(app: &App, items: &[Todo], absorbed: &mut HashSet<String>, stamp: &str, problem: &mut Option<Problem>) -> bool {
+/// Records each absorbed uid with its survivor in `merged`.
+fn merge(
+    app: &App,
+    items: &[Todo],
+    absorbed: &mut HashSet<String>,
+    merged: &mut HashMap<String, String>,
+    stamp: &str,
+    problem: &mut Option<Problem>,
+) -> bool {
     let mut wrote = false;
     let units = app.state.lock().unwrap().matcher.amount.clone();
     for m in units.merges(&items.iter().map(|t| t.summary.as_str()).collect::<Vec<_>>()) {
@@ -380,6 +412,7 @@ fn merge(app: &App, items: &[Todo], absorbed: &mut HashSet<String>, stamp: &str,
         for t in m.absorb.iter().map(|&i| &items[i]) {
             // recorded before the DELETE: a failed one must never let its amount be counted again
             absorbed.insert(t.uid.clone());
+            merged.insert(t.uid.clone(), keep.uid.clone());
             match app.client.delete(&t.href, &t.etag) {
                 Ok(()) => {
                     absorbed.remove(&t.uid);
@@ -390,4 +423,19 @@ fn merge(app: &App, items: &[Todo], absorbed: &mut HashSet<String>, stamp: &str,
         }
     }
     wrote
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_into_follows_chains() {
+        let merged: HashMap<String, String> =
+            [("new", "mid"), ("mid", "old"), ("x", "y")].into_iter().map(|(a, b)| (a.into(), b.into())).collect();
+        assert_eq!(merged_into(&merged, "new"), "old");
+        assert_eq!(merged_into(&merged, "untouched"), "untouched");
+        let cycle: HashMap<String, String> = [("a", "b"), ("b", "a")].into_iter().map(|(a, b)| (a.into(), b.into())).collect();
+        assert!(["a", "b"].contains(&merged_into(&cycle, "a").as_str()));
+    }
 }

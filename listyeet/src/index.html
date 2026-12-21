@@ -53,6 +53,9 @@
   .grip { cursor: grab; touch-action: none; }
   .dragging { background: var(--card); box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
   textarea.json { display: block; width: 100%; min-height: 260px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 13px/1.4 ui-monospace, Menlo, monospace; color: inherit; background: var(--bg); }
+  /* Like HA's toast (ha-toast): above the input bar, gone after a few seconds; a tap opens the tab it names. */
+  .toast { position: fixed; left: 50%; z-index: 2; max-width: min(568px, calc(100% - 24px)); padding: 12px 16px; border: 0; border-radius: 4px; color: #fff; background: #323232; box-shadow: 0 2px 8px rgb(0 0 0 / .3); text-align: left; transform: translateX(-50%); transition: opacity .2s; }
+  .toast[hidden] { display: block; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -61,6 +64,7 @@
 <main id="main"></main>
 <form id="add"><input autocomplete="off" enterkeyhint="enter"></form>
 <div id="more" class="menu" popover></div>
+<button id="toast" type="button" class="toast" role="status" hidden></button>
 <script>
 'use strict';
 
@@ -74,6 +78,8 @@ const T = {
     back: 'Back',
     save: 'Save',
     move_to: 'Move to {name}',
+    added_to: '“{name}” went to {category}',
+    merged_into: 'Merged into “{name}” on {category}',
     confirm: 'Still needed: remove "?"',
     other: 'Other',
     no_categories: 'No categories yet – add them in the settings (⋮ menu)',
@@ -131,6 +137,8 @@ const T = {
     back: 'Zurück',
     save: 'Speichern',
     move_to: 'Verschieben nach {name}',
+    added_to: '„{name}“ steht auf {category}',
+    merged_into: 'Zusammengefasst mit „{name}“ auf {category}',
     confirm: 'Wird gebraucht: „?“ entfernen',
     other: 'Sonstiges',
     no_categories: 'Noch keine Kategorien – in den Einstellungen (Menü ⋮) anlegen',
@@ -203,6 +211,8 @@ const banner = document.getElementById('banner');
 const main = document.getElementById('main');
 const addForm = document.getElementById('add');
 const addInput = addForm.elements[0];
+const toast = document.getElementById('toast');
+let toastTimer;
 const moreMenu = document.getElementById('more');
 
 let lang = 'en';
@@ -331,8 +341,40 @@ addForm.onsubmit = async e => {
   if (!summary) return;
   addInput.value = '';
   // gives the text back if adding failed and nothing new was typed meanwhile
-  if (!await act('api/add', { summary }) && !addInput.value) addInput.value = summary;
+  if (!await act('api/add', { summary })) {
+    if (!addInput.value) addInput.value = summary;
+    return;
+  }
+  toastIfElsewhere(view.added);
 };
+
+/// Tells where a new todo went when that is not the tab on screen (merging or the rules put it on another list).
+/// Not for unsorted todos: those show on every tab.
+function toastIfElsewhere(added) {
+  if (!added) return;
+  for (const c of view.categories) {
+    for (const s of c.sections) {
+      const todo = s.todos.find(x => x.uid === added.uid);
+      if (!todo) continue;
+      if (c.id === activeTab) return;
+      showToast(t(added.merged ? 'merged_into' : 'added_to', { name: todo.summary, category: c.name }), () => {
+        activeTab = c.id;
+        render();
+        centerActiveTab();
+      });
+      return;
+    }
+  }
+}
+
+function showToast(text, onclick) {
+  clearTimeout(toastTimer);
+  toast.textContent = text;
+  toast.onclick = () => { toast.hidden = true; onclick(); };
+  toast.style.bottom = `calc(var(--lift, 0px) + ${addForm.offsetHeight + 8}px)`;
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+}
 
 function showBanner(message) {
   banner.textContent = message || '';

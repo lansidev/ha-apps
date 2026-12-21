@@ -94,6 +94,16 @@ pub struct View {
     pub unsorted: Vec<TodoView>,
     /// Product names (amount and "?" dropped) of open todos no item matches, deduplicated, alphabetical: suggestions for new items.
     pub unknown: Vec<String>,
+    /// Only in the reply to `/api/add`: the todo the new one ended up as.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<Added>,
+}
+
+#[derive(Serialize)]
+pub struct Added {
+    pub uid: String,
+    /// The new todo was merged into an existing one (`uid` is that one).
+    pub merged: bool,
 }
 
 #[derive(Serialize)]
@@ -299,7 +309,7 @@ pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a 
     sort(&mut unsorted);
     unknown.sort_by_cached_key(|s| s.to_lowercase());
     unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
-    View { error: None, categories, unsorted, unknown }
+    View { error: None, categories, unsorted, unknown, added: None }
 }
 
 /// Gap between the sort orders listyeet assigns, so todos added later fit in between.
