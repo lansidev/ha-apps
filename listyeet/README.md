@@ -30,7 +30,7 @@ The input bar at the bottom adds a todo: type it and press Enter (Return on the 
 
 A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red. The check mark at the right of its row (left of the arrow) removes every `?` from the title: it is needed after all.
 
-The eye icon left of the gear also shows the completed todos, greyed out and struck through after the open ones of their subcategory; they cannot be unchecked here. The crossed-out eye hides them again. listyeet always starts with them hidden.
+The eye icon left of the gear also shows the completed todos, greyed out and struck through after the open ones of their subcategory; unchecking one makes it open again. The crossed-out eye hides them again. listyeet always starts with them hidden.
 
 Swiping left over the list goes to the next tab, swiping right to the previous one; in the settings too.
 

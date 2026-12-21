@@ -139,6 +139,7 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Put, "/api/rules") => put_rules(app, req),
         (Method::Post, "/api/move") => item_action(app, req, Action::Move, with_done),
         (Method::Post, "/api/complete") => item_action(app, req, Action::Complete, with_done),
+        (Method::Post, "/api/reopen") => item_action(app, req, Action::Reopen, with_done),
         (Method::Post, "/api/confirm") => item_action(app, req, Action::Confirm, with_done),
         (Method::Post, "/api/add") => add(app, req, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
@@ -227,6 +228,7 @@ fn add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> 
 enum Action {
     Move,
     Complete,
+    Reopen,
     /// Removes the "?" from the title.
     Confirm,
 }
@@ -236,9 +238,11 @@ fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) ->
     let stamp = now_stamp();
     let (href, etag, ics) = {
         let state = app.state.lock().unwrap();
-        let todo = state.items.iter().find(|t| t.uid == uid).ok_or((404, Problem::new("not_found", [])))?;
+        let todos = if matches!(action, Action::Reopen) { &state.done } else { &state.items };
+        let todo = todos.iter().find(|t| t.uid == uid).ok_or((404, Problem::new("not_found", [])))?;
         let ics = match action {
             Action::Complete => ical::complete(&todo.ics, &stamp),
+            Action::Reopen => ical::reopen(&todo.ics, &stamp),
             Action::Move => {
                 let next = rules::target(&state.rules, &state.matcher, todo).and_then(|t| t.next);
                 let Some(next) = next else {
