@@ -20,7 +20,10 @@
   .tabs { flex: 1; display: flex; overflow-x: auto; scrollbar-width: none; }
   .tabs.wide { flex-basis: 100%; }
   .tabs.wide .tab { flex: 1; padding: 0 8px; }
-  .tab { min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; white-space: nowrap; }
+  .tab { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; white-space: nowrap; }
+  /* Invisible bold copy of the label (data-label): every tab is as wide as its bold version, so the bar does not shift
+     when the active tab turns bold. */
+  .tab::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; pointer-events: none; user-select: none; }
   header > .tabs:not(.wide) .tab { min-height: 55px; }
   .tab.active { border-bottom-color: var(--accent); font-weight: 600; }
   .icon { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: none; }
@@ -277,6 +280,13 @@ function iconButton(content, label, onclick) {
     content in ICONS ? icon(content) : content);
 }
 
+/// Tab of a tab bar; data-label feeds the bold width reserve in the CSS (.tab::after).
+function tabButton(label, active, onclick) {
+  const b = el('button', { type: 'button', className: active ? 'tab active' : 'tab', textContent: label, onclick });
+  b.dataset.label = label;
+  return b;
+}
+
 /// Entry of the ⋮ menu: closes it, then runs onclick.
 function menuItem(name, label, onclick) {
   return el('button', { type: 'button', onclick: () => { moreMenu.hidePopover(); onclick(); } }, icon(name), label);
@@ -398,10 +408,8 @@ function renderMain() {
     menuItem('cog', t('settings'), openSettings));
   const cats = view ? view.categories : [];
   if (!cats.some(c => c.id === activeTab)) activeTab = cats.length ? cats[0].id : null;
-  tabBar.replaceChildren(...cats.map(c => el('button', {
-    type: 'button', className: 'tab' + (c.id === activeTab ? ' active' : ''), textContent: c.name,
-    onclick: () => { activeTab = c.id; actionError = null; render(); centerActiveTab(); },
-  })));
+  tabBar.replaceChildren(...cats.map(c => tabButton(c.name, c.id === activeTab,
+    () => { activeTab = c.id; actionError = null; render(); centerActiveTab(); })));
   if (tabBar.parentNode === head) {
     for (const x of [...head.children]) if (x !== tabBar) x.remove();
     tabBar.before(...menu);
@@ -534,10 +542,8 @@ function adder(placeholder, onName) {
 
 function renderSettings() {
   showBanner(settingsError);
-  const tabs = ['categories', 'items', 'merging', 'json'].map(key => el('button', {
-    type: 'button', className: 'tab' + (key === settingsTab ? ' active' : ''), textContent: t(key),
-    onclick: () => { settingsTab = key; render(); },
-  }));
+  const tabs = ['categories', 'items', 'merging', 'json'].map(key => tabButton(t(key), key === settingsTab,
+    () => { settingsTab = key; render(); }));
   head.replaceChildren(
     iconButton('back', t('back'), closeSettings),
     el('h1', { textContent: t('settings') }),
