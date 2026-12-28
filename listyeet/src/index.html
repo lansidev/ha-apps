@@ -511,6 +511,22 @@ async function save(body) {
 
 const nextId = list => Math.max(0, ...list.map(x => x.id)) + 1;
 
+/// Adds an item (regex defaults to the escaped name) to the draft subcategories subs; false if the name is empty.
+function addItem(name, regex, subs) {
+  name = name.trim();
+  if (!name) return false;
+  const id = nextId(draft.items);
+  draft.items.push({ id, name, regex: regex || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') });
+  for (const s of subs) s.items.push(id);
+  return true;
+}
+
+/// Save button: suggestions with picked subcategories are added as items first, as the suggestions hint promises.
+function saveDraft() {
+  suggestions = suggestions.filter(sug => !(sug.subs.length && addItem(sug.name, sug.regex, sug.subs)));
+  save(draft);
+}
+
 function textInput(obj, key, label) {
   return el('input', { value: obj[key], placeholder: label, ariaLabel: label, oninput: e => { obj[key] = e.target.value; } });
 }
@@ -575,7 +591,7 @@ function renderSettings() {
   head.replaceChildren(
     iconButton('back', t('back'), closeSettings),
     el('h1', { textContent: t('settings') }),
-    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: () => save(draft) }),
+    el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: saveDraft }),
     el('nav', { className: 'tabs wide' }, ...tabs));
   main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, merging: mergingTab, json: jsonTab }[settingsTab]());
 }
@@ -641,15 +657,6 @@ function itemsTab() {
     })));
   const newName = el('input', { placeholder: t('name'), ariaLabel: t('name') });
   const newRegex = el('input', { placeholder: t('regex'), ariaLabel: t('regex') });
-  // Adds an item (regex defaults to the escaped name) to the subcategories subs; false if the name is empty.
-  const addItem = (name, regex, subs) => {
-    name = name.trim();
-    if (!name) return false;
-    const id = nextId(draft.items);
-    draft.items.push({ id, name, regex: regex || name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') });
-    for (const s of subs) s.items.push(id);
-    return true;
-  };
   const subs = draft.categories.flatMap(c => c.subcategories.map(s => ({ c, s, label: `${c.name} > ${s.name}` })));
   const at = s => subs.find(x => x.s === s);
   const suggestionCard = sug => {
