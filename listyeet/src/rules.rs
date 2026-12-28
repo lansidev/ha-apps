@@ -94,6 +94,8 @@ pub struct View {
     pub unsorted: Vec<TodoView>,
     /// Product names (amount and "?" dropped) of open todos no item matches, deduplicated, alphabetical: suggestions for new items.
     pub unknown: Vec<String>,
+    /// Number of completed todos on the server, also when the view does not include them (menu entry "Delete completed").
+    pub done_count: usize,
     /// Only in the reply to `/api/add` and `/api/rename`: the todo the new or renamed one ended up as.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<Added>,
@@ -309,7 +311,7 @@ pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a 
     sort(&mut unsorted);
     unknown.sort_by_cached_key(|s| s.to_lowercase());
     unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
-    View { error: None, categories, unsorted, unknown, added: None }
+    View { error: None, categories, unsorted, unknown, done_count: 0, added: None }
 }
 
 /// Gap between the sort orders listyeet assigns, so todos added later fit in between.
