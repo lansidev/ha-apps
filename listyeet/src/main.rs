@@ -143,6 +143,7 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Post, "/api/confirm") => item_action(app, req, Action::Confirm, with_done),
         (Method::Post, "/api/rename") => item_action(app, req, Action::Rename, with_done),
         (Method::Post, "/api/add") => add(app, req, with_done),
+        (Method::Post, "/api/clear-done") => clear_done(app, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
 }
@@ -166,6 +167,7 @@ fn current_view(app: &App, with_done: bool) -> View {
     let done: &[Todo] = if with_done { &state.done } else { &[] };
     let mut view = rules::view(&state.rules, &state.matcher, state.items.iter().chain(done));
     view.error = state.error.clone();
+    view.done_count = state.done.len();
     view
 }
 
@@ -244,6 +246,24 @@ fn merged_into(merged: &HashMap<String, String>, uid: &str) -> String {
         }
     }
     at.to_string()
+}
+
+/// Deletes every completed todo from the server for good (the ones of the last sync).
+/// One changed elsewhere since (e.g. reopened on the iPhone: its ETag no longer matches) is kept.
+fn clear_done(app: &App, with_done: bool) -> Result<Reply, Failure> {
+    let done: Vec<(String, String)> = app.state.lock().unwrap().done.iter().map(|t| (t.href.clone(), t.etag.clone())).collect();
+    let mut problem = None;
+    for (href, etag) in &done {
+        match app.client.delete(href, etag) {
+            Ok(()) | Err(WriteError::Conflict) => {}
+            Err(WriteError::Other(p)) => problem = Some(p),
+        }
+    }
+    sync(app);
+    match problem {
+        Some(p) => Err((502, p)),
+        None => Ok(json(200, &current_view(app, with_done))),
+    }
 }
 
 enum Action {
