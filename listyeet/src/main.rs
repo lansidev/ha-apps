@@ -141,6 +141,7 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Post, "/api/complete") => item_action(app, req, Action::Complete, with_done),
         (Method::Post, "/api/reopen") => item_action(app, req, Action::Reopen, with_done),
         (Method::Post, "/api/confirm") => item_action(app, req, Action::Confirm, with_done),
+        (Method::Post, "/api/rename") => item_action(app, req, Action::Rename, with_done),
         (Method::Post, "/api/add") => add(app, req, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
@@ -201,8 +202,11 @@ fn save(rules: &Rules) -> std::io::Result<()> {
 }
 
 #[derive(Deserialize)]
-struct UidBody {
+struct ItemBody {
     uid: String,
+    /// Only for `/api/rename`: the new title.
+    #[serde(default)]
+    summary: String,
 }
 
 #[derive(Deserialize)]
@@ -248,10 +252,12 @@ enum Action {
     Reopen,
     /// Removes the "?" from the title.
     Confirm,
+    /// Sets the title to the request's `summary`.
+    Rename,
 }
 
 fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) -> Result<Reply, Failure> {
-    let UidBody { uid } = body(req)?;
+    let ItemBody { uid, summary } = body(req)?;
     let stamp = now_stamp();
     let (href, etag, ics) = {
         let state = app.state.lock().unwrap();
@@ -275,13 +281,26 @@ fn item_action(app: &App, req: &mut Request, action: Action, with_done: bool) ->
                 }
                 ical::update(&todo.ics, Some(&summary), &todo.description, None, &stamp)
             }
+            Action::Rename => {
+                let summary = summary.trim();
+                if summary.is_empty() {
+                    return Err((400, Problem::new("name_empty", [])));
+                }
+                ical::update(&todo.ics, Some(summary), &todo.description, None, &stamp)
+            }
         };
         (todo.href.clone(), todo.etag.clone(), ics)
     };
     match app.client.put(&href, &etag, &ics) {
         Ok(()) => {
-            sync(app);
-            Ok(json(200, &current_view(app, with_done)))
+            let merged = sync(app);
+            let mut view = current_view(app, with_done);
+            // a new title can move the todo to another category or merge it into another todo
+            if matches!(action, Action::Rename) {
+                let into = merged_into(&merged, &uid);
+                view.added = Some(rules::Added { merged: into != uid, uid: into });
+            }
+            Ok(json(200, &view))
         }
         Err(WriteError::Conflict) => {
             sync(app);

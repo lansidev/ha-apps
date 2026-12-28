@@ -42,10 +42,13 @@
   .empty { position: fixed; inset: 0 0 var(--lift, 0px); display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
   .empty svg { width: 96px; height: 96px; fill: currentColor; }
   .row { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); }
-  .row label { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
-  .row input { width: 22px; height: 22px; margin: 0 0 0 4px; accent-color: var(--accent); }
+  .row label { align-self: stretch; display: flex; align-items: center; padding: 0 12px 0 4px; cursor: pointer; }
+  .row [type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+  .name { flex: 1; align-self: stretch; padding: 0; border: 0; background: none; text-align: left; }
+  /* the negative margin keeps the text where the title was */
+  .edit { flex: 1; min-width: 0; min-height: 40px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--card); }
   .unsure { color: var(--err); }
-  .done span { color: var(--muted); text-decoration: line-through; }
+  .done .name { color: var(--muted); text-decoration: line-through; }
   .card { margin: 8px 0; padding: 6px; border-radius: 8px; background: var(--card); }
   .line { display: flex; align-items: center; gap: 4px; }
   .line input, select { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: inherit; background: var(--bg); }
@@ -392,6 +395,7 @@ function showBanner(message) {
 }
 
 function render() {
+  if (editing()) return; // would throw away what is typed; the edit renders when it ends
   addForm.hidden = !!draft;
   addInput.placeholder = addInput.ariaLabel = t('new_todo');
   if (draft) renderSettings(); else renderMain();
@@ -439,14 +443,38 @@ function centerActiveTab() {
 }
 
 function todoRow(todo) {
-  const box = el('input', { type: 'checkbox', checked: todo.done, onchange: () => { box.disabled = true; act(todo.done ? 'api/reopen' : 'api/complete', { uid: todo.uid }); } });
-  const row = el('div', { className: todo.done ? 'row done' : 'row' }, el('label', {}, box, el('span', { textContent: todo.summary, className: todo.summary.includes('?') ? 'unsure' : '' })));
+  const box = el('input', { type: 'checkbox', checked: todo.done, ariaLabel: todo.summary, onchange: () => { box.disabled = true; act(todo.done ? 'api/reopen' : 'api/complete', { uid: todo.uid }); } });
+  // completed ones are not edited: tapping their title reopens them
+  const name = el('button', { type: 'button', className: todo.summary.includes('?') ? 'name unsure' : 'name', textContent: todo.summary,
+    onclick: () => (todo.done ? box.click() : editName(name, todo)) });
+  const row = el('div', { className: todo.done ? 'row done' : 'row' }, el('label', {}, box), name);
   if (!todo.done && todo.summary.includes('?')) row.append(iconButton('check', t('confirm'), () => act('api/confirm', { uid: todo.uid })));
   if (todo.next_category != null) {
     const next = view.categories.find(c => c.id === todo.next_category);
     row.append(iconButton('arrow', t('move_to', { name: next ? next.name : '' }), () => act('api/move', { uid: todo.uid })));
   }
   return row;
+}
+
+/// A todo title is being edited (its input has the focus).
+const editing = () => document.hasFocus() && !!document.activeElement?.classList.contains('edit');
+
+/// Swaps the title button for an input: Enter or leaving it saves, Escape cancels.
+function editName(name, todo) {
+  const input = el('input', {
+    className: 'edit', value: todo.summary, ariaLabel: t('name'),
+    onkeydown: e => {
+      if (e.key === 'Escape') input.value = todo.summary;
+      if (e.key === 'Enter' || e.key === 'Escape') input.blur();
+    },
+    onblur: async () => {
+      const summary = input.value.trim();
+      if (!summary || summary === todo.summary) return render();
+      if (await act('api/rename', { uid: todo.uid, summary })) toastIfElsewhere(view.added);
+    },
+  });
+  name.replaceWith(input);
+  input.focus();
 }
 
 async function openSettings() {
