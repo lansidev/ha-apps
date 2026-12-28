@@ -28,9 +28,11 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 
 The input bar at the bottom adds a todo: type it and press Enter (Return on the iPhone). It is merged, labeled and sorted like a todo added in any other app. If it ends up on another category than the tab on screen (its rules point there, or it was merged into a todo there), a toast above the input bar says where, e.g. `Zusammengefasst mit „2 Äpfel“ auf Rewe`; tapping it opens that tab.
 
+Tapping the title of a todo edits it: Enter (Return on the iPhone) or tapping elsewhere saves, Escape cancels. The new title is merged, labeled and sorted like an added todo, with the same toast if the todo ends up on another category. The checkbox at the left checks a todo off.
+
 A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is some at home) is shown in red. The check mark at the right of its row (left of the arrow) removes every `?` from the title: it is needed after all.
 
-**Show completed** in the ⋮ menu (top right) also shows the completed todos, greyed out and struck through after the open ones of their subcategory; unchecking one makes it open again. **Hide completed** in the same menu hides them again. listyeet always starts with them hidden.
+**Show completed** in the ⋮ menu (top right) also shows the completed todos, greyed out and struck through after the open ones of their subcategory; unchecking one (or tapping its title) makes it open again. **Hide completed** in the same menu hides them again. listyeet always starts with them hidden.
 
 Swiping left over the list goes to the next tab, swiping right to the previous one; in the settings too.
 

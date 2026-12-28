@@ -94,7 +94,7 @@ pub struct View {
     pub unsorted: Vec<TodoView>,
     /// Product names (amount and "?" dropped) of open todos no item matches, deduplicated, alphabetical: suggestions for new items.
     pub unknown: Vec<String>,
-    /// Only in the reply to `/api/add`: the todo the new one ended up as.
+    /// Only in the reply to `/api/add` and `/api/rename`: the todo the new or renamed one ended up as.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<Added>,
 }
@@ -102,7 +102,7 @@ pub struct View {
 #[derive(Serialize)]
 pub struct Added {
     pub uid: String,
-    /// The new todo was merged into an existing one (`uid` is that one).
+    /// The todo was merged into another one (`uid` is that one).
     pub merged: bool,
 }
 
