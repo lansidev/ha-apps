@@ -21,6 +21,7 @@ The Supervisor builds the image on the host (Rust compile, takes a few minutes).
 | Option | Meaning |
 |---|---|
 | `caldav_url` | URL of the CalDAV todo collection, ending with `/`, e.g. `https://cloud.example.com/caldav/<user>/<list-id>/` |
+| `caldav_metadata_url` | Optional: URL of a second CalDAV todo collection, ending with `/`, shown as a plain checklist (see [Metadata list](#metadata-list)). Uses the same username and password |
 | `username` | CalDAV username |
 | `password` | CalDAV password or app token |
 
@@ -39,6 +40,10 @@ A todo whose title contains `?` (e.g. `Hafermilch?`: not sure whether there is s
 Swiping left over the list goes to the next tab, swiping right to the previous one; in the settings too.
 
 Open **listyeet** in the sidebar, then **Settings** in the ⋮ menu (top right). The settings have four tabs: **Categories** (categories and their subcategories), **Items**, **Amounts** (units, see [Merging amounts](#merging-amounts)) and **Import / export**. Categories, subcategories and items (in a subcategory and in the **Items** tab) are reordered by dragging their grip (the dotted handle at the left of the row; ↑/↓ while it has the keyboard focus). Picking an item in a subcategory that already sits in another subcategory of the same category moves it. The **Items** tab starts with **Suggestions**: the todos no regex matches yet, without amount and `?`. Pick the subcategories one is available in (one per category), optionally with a regex (default: its name), then **Save**: every suggestion with a subcategory becomes an item and its todo is sorted right away. `+` adds a suggestion as an item at once, also without subcategories. `✕` hides a suggestion until the settings are opened again. Rules are stored in `/data/listyeet.json`. The list is synced every 15 seconds.
+
+### Metadata list
+
+With `caldav_metadata_url` set, **Metadata** in the ⋮ menu (above **Settings**) opens that second list: one plain list of checkable todos with their title and, below it, their notes (VTODO `DESCRIPTION`). There are no categories, rules, merging, labels or sort order rewrites: listyeet shows it as it is on the server (open ones first, in the server's `X-APPLE-SORT-ORDER`, then by title) and syncs it every 15 seconds like the main list. The checkbox checks a todo off or reopens it, the input bar adds a todo to it while it is open, and **Show completed** / **Hide completed** apply to it too. The arrow at the top left goes back to the categories. Without `caldav_metadata_url` the menu entry is greyed out.
 
 ### Notes label
 

@@ -2,6 +2,9 @@ configuration:
   caldav_url:
     name: CalDAV-Listen-URL
     description: Vollständige URL der CalDAV-Todo-Collection mit abschließendem Slash, z. B. https://cloud.example.com/caldav/<user>/<listen-id>/
+  caldav_metadata_url:
+    name: CalDAV-Metadaten-URL
+    description: Optional. Zweite CalDAV-Todo-Collection mit abschließendem Slash, erscheint als einfache Abhakliste ohne Kategorien unter ⋮ → Metadaten. Gleicher Benutzername und gleiches Passwort.
   username:
     name: Benutzername
     description: CalDAV-Benutzername

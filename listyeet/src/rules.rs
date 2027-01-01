@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::Problem;
 use crate::amount;
 use crate::caldav::Todo;
+use crate::metadata::MetaView;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Rules {
@@ -99,6 +100,8 @@ pub struct View {
     /// Only in the reply to `/api/add` and `/api/rename`: the todo the new or renamed one ended up as.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<Added>,
+    /// The metadata list; only when `caldav_metadata_url` is set.
+    pub metadata: Option<MetaView>,
 }
 
 #[derive(Serialize)]
@@ -311,7 +314,7 @@ pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a 
     sort(&mut unsorted);
     unknown.sort_by_cached_key(|s| s.to_lowercase());
     unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
-    View { error: None, categories, unsorted, unknown, done_count: 0, added: None }
+    View { error: None, categories, unsorted, unknown, done_count: 0, added: None, metadata: None }
 }
 
 /// Gap between the sort orders listyeet assigns, so todos added later fit in between.

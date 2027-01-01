@@ -16,5 +16,6 @@ options:
   password: null
 schema:
   caldav_url: url
+  caldav_metadata_url: url?
   username: str
   password: password

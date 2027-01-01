@@ -1,6 +1,7 @@
 mod amount;
 mod caldav;
 mod ical;
+mod metadata;
 mod rules;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -54,6 +55,9 @@ const INGRESS: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
 #[derive(Deserialize)]
 struct Options {
     caldav_url: String,
+    /// Optional second list, shown as a plain checklist (⋮ menu). HA omits an unset optional option.
+    #[serde(default)]
+    caldav_metadata_url: Option<String>,
     username: String,
     password: String,
 }
@@ -65,11 +69,16 @@ struct State {
     /// Completed todos, only shown on request.
     done: Vec<Todo>,
     error: Option<Problem>,
+    /// Todos of the metadata list, open and completed.
+    meta: Vec<Todo>,
+    meta_error: Option<Problem>,
 }
 
 /// Lock rule: never hold `state` during HTTP or `sync`; `sync` takes `sync_lock` first, then `state` briefly.
 struct App {
     client: Client,
+    /// `None` without `caldav_metadata_url`.
+    meta_client: Option<Client>,
     state: Mutex<State>,
     /// Held for a whole sync; uids of todos merged into another one whose DELETE has not succeeded yet. They are never shown, merged or relabeled again.
     sync_lock: Mutex<HashSet<String>>,
@@ -90,9 +99,19 @@ fn main() {
         Err(e) => die(format!("{RULES_PATH}: {e}")),
     };
     let matcher = rules::compile(&rules).unwrap_or_else(|p| die(format!("{RULES_PATH} has invalid rules: {p}")));
+    let meta_url = options.caldav_metadata_url.as_deref().map(str::trim).filter(|u| !u.is_empty());
     let app = Arc::new(App {
         client: Client::new(&options.caldav_url, &options.username, &options.password),
-        state: Mutex::new(State { rules, matcher, items: Vec::new(), done: Vec::new(), error: None }),
+        meta_client: meta_url.map(|u| Client::new(u, &options.username, &options.password)),
+        state: Mutex::new(State {
+            rules,
+            matcher,
+            items: Vec::new(),
+            done: Vec::new(),
+            error: None,
+            meta: Vec::new(),
+            meta_error: None,
+        }),
         sync_lock: Mutex::new(HashSet::new()),
     });
 
@@ -100,12 +119,16 @@ fn main() {
     thread::spawn(move || {
         loop {
             sync(&background);
+            sync_meta(&background);
             thread::sleep(Duration::from_secs(15));
         }
     });
 
     let server = Server::http("0.0.0.0:8099").unwrap_or_else(|e| die(format!("Cannot listen on :8099: {e}")));
     println!("listyeet: listening on :8099, list {}", options.caldav_url);
+    if let Some(u) = meta_url {
+        println!("listyeet: metadata list {u}");
+    }
     for mut req in server.incoming_requests() {
         let (status, content_type, body) = if allowed(req.remote_addr()) {
             route(&app, &mut req).unwrap_or_else(|(status, p)| json(status, &p))
@@ -144,6 +167,9 @@ fn route(app: &App, req: &mut Request) -> Result<Reply, Failure> {
         (Method::Post, "/api/rename") => item_action(app, req, Action::Rename, with_done),
         (Method::Post, "/api/add") => add(app, req, with_done),
         (Method::Post, "/api/clear-done") => clear_done(app, with_done),
+        (Method::Post, "/api/meta/complete") => meta_action(app, req, true, with_done),
+        (Method::Post, "/api/meta/reopen") => meta_action(app, req, false, with_done),
+        (Method::Post, "/api/meta/add") => meta_add(app, req, with_done),
         _ => Ok((404, TEXT, b"Not found".to_vec())),
     }
 }
@@ -168,6 +194,9 @@ fn current_view(app: &App, with_done: bool) -> View {
     let mut view = rules::view(&state.rules, &state.matcher, state.items.iter().chain(done));
     view.error = state.error.clone();
     view.done_count = state.done.len();
+    if app.meta_client.is_some() {
+        view.metadata = Some(metadata::view(&state.meta, with_done, state.meta_error.clone()));
+    }
     view
 }
 
@@ -264,6 +293,65 @@ fn clear_done(app: &App, with_done: bool) -> Result<Reply, Failure> {
         Some(p) => Err((502, p)),
         None => Ok(json(200, &current_view(app, with_done))),
     }
+}
+
+fn meta_client(app: &App) -> Result<&Client, Failure> {
+    app.meta_client.as_ref().ok_or((404, Problem::new("not_found", [])))
+}
+
+/// Creates an open todo on the metadata list; no merging, labels or sort order there.
+fn meta_add(app: &App, req: &mut Request, with_done: bool) -> Result<Reply, Failure> {
+    let client = meta_client(app)?;
+    let AddBody { summary } = body(req)?;
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err((400, Problem::new("name_empty", [])));
+    }
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let uid = format!("listyeet-{nanos:x}");
+    client.create(&uid, &ical::new_todo(&uid, summary, &now_stamp())).map_err(|p| (502, p))?;
+    sync_meta(app);
+    Ok(json(200, &current_view(app, with_done)))
+}
+
+/// Checks a todo of the metadata list off (`complete`) or reopens it.
+fn meta_action(app: &App, req: &mut Request, complete: bool, with_done: bool) -> Result<Reply, Failure> {
+    let client = meta_client(app)?;
+    let ItemBody { uid, .. } = body(req)?;
+    let stamp = now_stamp();
+    let (href, etag, ics) = {
+        let state = app.state.lock().unwrap();
+        let todo = state.meta.iter().find(|t| t.uid == uid && t.done != complete).ok_or((404, Problem::new("not_found", [])))?;
+        let ics = if complete { ical::complete(&todo.ics, &stamp) } else { ical::reopen(&todo.ics, &stamp) };
+        (todo.href.clone(), todo.etag.clone(), ics)
+    };
+    let result = client.put(&href, &etag, &ics);
+    sync_meta(app);
+    match result {
+        Ok(()) => Ok(json(200, &current_view(app, with_done))),
+        Err(WriteError::Conflict) => Err((409, Problem::new("conflict", []))),
+        Err(WriteError::Other(p)) => Err((502, p)),
+    }
+}
+
+/// Fetches the metadata list as it is; nothing is rewritten there.
+fn sync_meta(app: &App) {
+    let Some(client) = &app.meta_client else { return };
+    let result = client.fetch();
+    let mut state = app.state.lock().unwrap();
+    let problem = match result {
+        Ok(todos) => {
+            state.meta = todos;
+            None
+        }
+        Err(p) => Some(p),
+    };
+    match &problem {
+        Some(p) if state.meta_error.as_ref() != Some(p) => eprintln!("Metadata sync failed: {p}"),
+        None if state.meta_error.is_some() => eprintln!("Metadata sync recovered"),
+        _ => {}
+    }
+    state.meta_error = problem;
 }
 
 enum Action {
