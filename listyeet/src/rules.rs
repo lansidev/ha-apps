@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::Problem;
 use crate::amount;
 use crate::caldav::Todo;
+use crate::metadata::MetaView;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Rules {
@@ -17,11 +18,14 @@ pub struct Rules {
     /// Units for merging amounts besides the built-in ones: `[singular, plural]`, plural optional.
     #[serde(default = "default_units")]
     pub units: Vec<Vec<String>>,
+    /// Title of the metadata list in the ⋮ menu and above the list; empty = the UI's default ("Metadata").
+    #[serde(default)]
+    pub metadata_title: String,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { categories: Vec::new(), items: Vec::new(), units: default_units() }
+        Rules { categories: Vec::new(), items: Vec::new(), units: default_units(), metadata_title: String::new() }
     }
 }
 
@@ -99,6 +103,8 @@ pub struct View {
     /// Only in the reply to `/api/add` and `/api/rename`: the todo the new or renamed one ended up as.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<Added>,
+    /// The metadata list; only when `caldav_metadata_url` is set.
+    pub metadata: Option<MetaView>,
 }
 
 #[derive(Serialize)]
@@ -311,7 +317,7 @@ pub fn view<'a>(rules: &Rules, m: &Matcher, todos: impl IntoIterator<Item = &'a 
     sort(&mut unsorted);
     unknown.sort_by_cached_key(|s| s.to_lowercase());
     unknown.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
-    View { error: None, categories, unsorted, unknown, done_count: 0, added: None }
+    View { error: None, categories, unsorted, unknown, done_count: 0, added: None, metadata: None }
 }
 
 /// Gap between the sort orders listyeet assigns, so todos added later fit in between.
@@ -608,6 +614,9 @@ mod tests {
 
         // rules saved before configurable units get the default ones
         assert_eq!(load(br#"{"categories":[],"items":[]}"#).unwrap().units, [vec!["Glas", "Gläser"], vec!["Pck"]]);
+        // rules saved before the metadata title get the UI's default one
+        assert_eq!(load(br#"{"categories":[],"items":[]}"#).unwrap().metadata_title, "");
+        assert_eq!(load(br#"{"categories":[],"items":[],"metadata_title":"Haushalt"}"#).unwrap().metadata_title, "Haushalt");
         let r = load(br#"{"categories":[],"items":[],"units":[["Dose","Dosen"]]}"#).unwrap();
         assert_eq!(compile(&r).unwrap().amount.product("2 Dosen Mais"), "Mais");
 
