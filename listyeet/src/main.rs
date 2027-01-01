@@ -195,7 +195,7 @@ fn current_view(app: &App, with_done: bool) -> View {
     view.error = state.error.clone();
     view.done_count = state.done.len();
     if app.meta_client.is_some() {
-        view.metadata = Some(metadata::view(&state.meta, with_done, state.meta_error.clone()));
+        view.metadata = Some(metadata::view(&state.rules.metadata_title, &state.meta, with_done, state.meta_error.clone()));
     }
     view
 }
@@ -211,6 +211,7 @@ fn put_rules(app: &App, req: &mut Request) -> Result<Reply, Failure> {
     for item in &mut rules.items {
         item.name = item.name.trim().to_string();
     }
+    rules.metadata_title = rules.metadata_title.trim().to_string();
     for u in &mut rules.units {
         u.iter_mut().for_each(|s| *s = s.trim().to_string());
         // an empty plural (the UI's blank field) means none

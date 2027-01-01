@@ -92,6 +92,9 @@ const T = {
   en: {
     settings: 'Settings',
     metadata: 'Metadata',
+    general: 'General',
+    metadata_title: 'Title of the metadata list',
+    metadata_title_hint: 'Shown in the ⋮ menu and above the metadata list (option caldav_metadata_url). Empty: “Metadata”.',
     more: 'More options',
     show_done: 'Show completed',
     hide_done: 'Hide completed',
@@ -153,12 +156,15 @@ const T = {
     new_unit: 'New unit (singular)',
     err_unit_empty: 'Unit: singular must not be empty',
     json: 'Import / export',
-    json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories, items and units and saves immediately.',
+    json_hint: 'Copy this, edit it in any editor and paste it back. Import replaces all categories, subcategories, items, units and the metadata title and saves immediately.',
     import: 'Import',
   },
   de: {
     settings: 'Einstellungen',
     metadata: 'Metadaten',
+    general: 'Allgemein',
+    metadata_title: 'Titel der Metadaten-Liste',
+    metadata_title_hint: 'Steht im ⋮-Menü und über der Metadaten-Liste (Option caldav_metadata_url). Leer: „Metadaten“.',
     more: 'Weitere Optionen',
     show_done: 'Erledigte anzeigen',
     hide_done: 'Erledigte ausblenden',
@@ -220,7 +226,7 @@ const T = {
     new_unit: 'Neue Einheit (Einzahl)',
     err_unit_empty: 'Einheit: Einzahl darf nicht leer sein',
     json: 'Import / Export',
-    json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien, Elemente und Einheiten und speichert sofort.',
+    json_hint: 'Kopieren, in einem beliebigen Editor bearbeiten und wieder einfügen. Importieren ersetzt alle Kategorien, Unterkategorien, Elemente, Einheiten und den Titel der Metadaten-Liste und speichert sofort.',
     import: 'Importieren',
   },
 };
@@ -263,7 +269,7 @@ let busy = false;          // a request is in flight
 let showDone = false;      // eye menu entry: the view includes the completed todos
 let draft = null;          // rules being edited; non-null = settings open
 let metaOpen = false;      // the metadata list (⋮ menu) is on screen instead of the categories
-let settingsTab = 'categories'; // key of the open settings tab
+let settingsTab = 'general'; // key of the open settings tab
 let jsonText = '';         // import/export textarea; starts as the saved rules
 let suggestions = [];      // view.unknown when the settings opened, as { name, regex, subs } drafts (subs: picked draft subcategories); dropped once added
 const expanded = new WeakSet(); // draft categories/subcategories shown expanded in the settings; others show only their name
@@ -465,7 +471,7 @@ function renderMain() {
   moreMenu.replaceChildren(
     menuItem(showDone ? 'eye_off' : 'eye', t(showDone ? 'hide_done' : 'show_done'), () => { showDone = !showDone; render(); load(); }),
     menuItem('sweep', t('clear_done'), view?.done_count ? clearDone : null),
-    menuItem('checklist', t('metadata'), view?.metadata ? openMeta : null),
+    menuItem('checklist', metaTitle(), view?.metadata ? openMeta : null),
     menuItem('cog', t('settings'), openSettings));
   const cats = view ? view.categories : [];
   if (!cats.some(c => c.id === activeTab)) activeTab = cats.length ? cats[0].id : null;
@@ -493,6 +499,9 @@ function renderMain() {
   main.replaceChildren(...content);
 }
 
+/// Title of the metadata list: set in the settings (General tab), else the translated default.
+const metaTitle = () => view?.metadata?.title || t('metadata');
+
 function openMeta() {
   actionError = null;
   metaOpen = true;
@@ -511,7 +520,7 @@ function closeMeta() {
 function renderMeta() {
   const meta = view.metadata;
   showBanner(actionError || loadError || (meta.error && tp(meta.error)));
-  head.replaceChildren(iconButton('back', t('back'), closeMeta), el('h1', { textContent: t('metadata') }));
+  head.replaceChildren(iconButton('back', t('back'), closeMeta), el('h1', { textContent: metaTitle() }));
   const rows = meta.todos.map(todo => {
     const box = el('input', { type: 'checkbox', checked: todo.done, ariaLabel: todo.summary,
       onchange: () => { box.disabled = true; act(todo.done ? 'api/meta/reopen' : 'api/meta/complete', { uid: todo.uid }); } });
@@ -671,14 +680,14 @@ function adder(placeholder, onName) {
 
 function renderSettings() {
   showBanner(settingsError);
-  const tabs = ['categories', 'items', 'merging', 'json'].map(key => tabButton(t(key), key === settingsTab,
+  const tabs = ['general', 'categories', 'items', 'merging', 'json'].map(key => tabButton(t(key), key === settingsTab,
     () => { settingsTab = key; render(); }));
   head.replaceChildren(
     iconButton('back', t('back'), closeSettings),
     el('h1', { textContent: t('settings') }),
     el('button', { type: 'button', className: 'primary', textContent: t('save'), onclick: saveDraft }),
     el('nav', { className: 'tabs wide' }, ...tabs));
-  main.replaceChildren(...{ categories: categoriesTab, items: itemsTab, merging: mergingTab, json: jsonTab }[settingsTab]());
+  main.replaceChildren(...{ general: generalTab, categories: categoriesTab, items: itemsTab, merging: mergingTab, json: jsonTab }[settingsTab]());
 }
 
 /// Chevron button expanding or collapsing a draft category or subcategory.
@@ -691,6 +700,16 @@ function toggleButton(obj) {
   });
   button.ariaExpanded = String(open);
   return button;
+}
+
+function generalTab() {
+  draft.metadata_title ??= '';
+  return [
+    el('h2', { textContent: t('metadata_title') }),
+    el('p', { className: 'hint', textContent: t('metadata_title_hint') }),
+    el('div', { className: 'line' }, el('input', { value: draft.metadata_title, placeholder: t('metadata'), ariaLabel: t('metadata_title'),
+      oninput: e => { draft.metadata_title = e.target.value; } })),
+  ];
 }
 
 function categoriesTab() {

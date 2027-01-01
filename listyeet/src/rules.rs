@@ -18,11 +18,14 @@ pub struct Rules {
     /// Units for merging amounts besides the built-in ones: `[singular, plural]`, plural optional.
     #[serde(default = "default_units")]
     pub units: Vec<Vec<String>>,
+    /// Title of the metadata list in the ⋮ menu and above the list; empty = the UI's default ("Metadata").
+    #[serde(default)]
+    pub metadata_title: String,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { categories: Vec::new(), items: Vec::new(), units: default_units() }
+        Rules { categories: Vec::new(), items: Vec::new(), units: default_units(), metadata_title: String::new() }
     }
 }
 
@@ -611,6 +614,9 @@ mod tests {
 
         // rules saved before configurable units get the default ones
         assert_eq!(load(br#"{"categories":[],"items":[]}"#).unwrap().units, [vec!["Glas", "Gläser"], vec!["Pck"]]);
+        // rules saved before the metadata title get the UI's default one
+        assert_eq!(load(br#"{"categories":[],"items":[]}"#).unwrap().metadata_title, "");
+        assert_eq!(load(br#"{"categories":[],"items":[],"metadata_title":"Haushalt"}"#).unwrap().metadata_title, "Haushalt");
         let r = load(br#"{"categories":[],"items":[],"units":[["Dose","Dosen"]]}"#).unwrap();
         assert_eq!(compile(&r).unwrap().amount.product("2 Dosen Mais"), "Mais");
 
